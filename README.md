@@ -141,6 +141,8 @@ Four female-to-female jumper wires. The Orin Nano's 40-pin header has the same l
 
 > [!IMPORTANT]
 > Leave the PCA9685's **OE** and **V+** header pins and the green **V+ screw terminal** unconnected.
+>
+> Wire by the **printed labels** on the board, not the wire colours. Swapped VCC/GND makes the board very hot with the power LED off (this happened on car #2). After wiring, the red **POWER** LED must be on.
 
 ### 3.2 Servo driver → car
 
@@ -546,6 +548,7 @@ sudo systemctl restart NetworkManager
 | Symptom | Cause | Fix |
 |---|---|---|
 | `192.168.55.1` unreachable | Charge-only cable, or Jetson not booted | Use a USB-C data cable. `lsusb` should show `0955:7020`. |
+| SSH "Connection refused"; `systemctl enable --now ssh` fails; `sudo sshd -t` says `no hostkeys available` | Fresh image without SSH host keys (car #2) | On the Jetson: `sudo ssh-keygen -A && sudo systemctl restart ssh` |
 | SSH over campus Wi-Fi fails ("No route to host") | Campus network blocks device-to-device connections | Use USB or a hotspot ([section 10](#10-wireless-access)) |
 | SSH or downloads keep dropping | Wi-Fi power saving, or the Jetson's Wi-Fi is off | Check `hostname -I`; turn off power saving |
 | `Temporary failure in name resolution` | Jetson isn't online, or the router's DNS is unreliable | Use a reliable network, then re-run the install |
@@ -573,6 +576,7 @@ sudo systemctl restart NetworkManager
 | Symptom | Cause | Fix |
 |---|---|---|
 | `i2cdetect -y -r 7` has no `40` | Wrong wiring Jetson → PCA9685 | Check [3.1](#31-jetson--servo-driver-pca9685) (VCC, not V+) |
+| PCA9685 **very hot**, power LED **off**, not detected | **VCC and GND swapped** (car #2) | Unplug pin 1 at the Jetson immediately. Rewire by the board's printed labels, then check that the LED is on and `i2cdetect` shows `40`. Replace the board if it stays dark. |
 | PCA9685 output correct but the car doesn't respond | Multiplexer not switching to the Jetson; receiver not linked (LED blinking red) | Bypass the multiplexer ([3.3](#33-rc-receiver-and-multiplexer-optional-bypassed-on-car-1)) |
 | First command after start does nothing; ESC doesn't arm | Original `NvidiaRacecar` sends no pulse until a value changes | Run `jetracer_jp7_patch.py` |
 | Car keeps driving after stopping a notebook cell | Original notebooks | Run `jetracer_jp7_patch.py`. In the live notebook, set the throttle slider to 0. |
