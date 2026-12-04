@@ -224,7 +224,8 @@ class CarApp:
         tmp.write_text("".join(json.dumps(r) + "\n" for r in self.runs))
         os.replace(tmp, self.runs_path)
 
-    SELF_DRIVE_KEYS = ("throttle", "steering_gain", "steering_bias", "smoothing", "max_steer", "corner_slowdown")
+    SELF_DRIVE_KEYS = ("throttle", "steering_gain", "steering_bias", "smoothing", "max_steer", "corner_slowdown",
+                       "reverse_speed")
 
     def _load_app_settings(self):
         try:

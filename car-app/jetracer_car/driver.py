@@ -27,7 +27,7 @@ class DriveSettings:
     max_steer: float = 1.0
     throttle: float = 0.25
     corner_slowdown: float = 0.0   # 0..1: throttle x (1 - corner_slowdown x |steering|)
-    reverse_throttle: float = -0.35
+    reverse_speed: float = 0.25    # back-up speed (sent as a negative throttle)
     stuck_seconds: float = 2.5
     stuck_motion: float = 0.8      # image change over half a second (still ~0.2, moving >= 1.4)
     motion_window: float = 0.5
@@ -97,7 +97,8 @@ class AutoDriver:
         cfg = self.settings
         self.state["mode"] = "recovering: backing up"
         self._steer(-direction * cfg.max_steer)  # reversing swings the nose the other way
-        for t, secs in ((cfg.reverse_throttle, 0.15), (0.0, 0.15), (cfg.reverse_throttle, cfg.reverse_seconds), (0.0, 0.3)):
+        rev = -abs(cfg.reverse_speed)  # the ESC reverses only after brake -> neutral -> reverse
+        for t, secs in ((rev, 0.15), (0.0, 0.15), (rev, cfg.reverse_seconds), (0.0, 0.3)):
             self._throttle(t)
             time.sleep(secs)
         self._steer(0.0)
