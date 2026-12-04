@@ -52,7 +52,7 @@ flowchart LR
     M[PyTorch models<br/>lane ResNet, detector, avoidance net]
     H[Camera + car<br/>real or simulated]
   end
-  B <-- "SSH tunnel: ssh -L 8765:localhost:8765" --> S
+  B <-->|SSH tunnel: ssh -L 8765:localhost:8765| S
   S --> A --> M
   A <--> H
 ```
