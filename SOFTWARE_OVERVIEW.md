@@ -212,7 +212,7 @@ so the network stays unbiased.
 Changes for these, still being tested on rc5's track:
 - back-ups go straight back (earlier: full lock the other way, to swing the nose toward the lane);
 - Reverse speed, reverse time and slowest-speed sliders;
-- "creeping" through hairpins with short throttle pushes below the stall speed;
+- slowing down in corners never goes below a "slowest speed", so the car keeps rolling through the corner;
 - a stuck check based on the median picture change, which backs up 2–6 s after hitting the duct instead of 5–12 s;
 - a staff recording mode, `jetracer-car --record`.
 

@@ -18,7 +18,7 @@ import time
 
 import cv2
 
-FIELDS = ("t", "frame", "x", "y", "steer", "throttle", "motion", "mode", "phase", "recoveries", "creep", "event")
+FIELDS = ("t", "frame", "x", "y", "steer", "throttle", "motion", "mode", "phase", "recoveries", "event")
 
 
 class Recorder:

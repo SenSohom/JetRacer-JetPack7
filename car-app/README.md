@@ -33,8 +33,8 @@ http://localhost:8765, then drive with W A S D.
 | Network | ResNet‑18 to ‑152 | ResNet‑18 only (fastest on the Jetson); all hyperparameters as in the simulator |
 | Lap times | automatic | press **L** as the car crosses the line |
 | Self-drive back-up when stuck | fixed reverse speed and time, steering the nose back toward the lane | **straight back**, wheels centred; **Reverse speed** and **Reverse time** sliders in Self‑Drive (defaults 0.11 and 0.6 s; also used by Obstacles → Drive) |
-| Slowing down (corners, obstacles) | any amount: a moving simulated car keeps rolling | the real motor stalls below **Slowest speed** (Self‑Drive, default 0.12); slower than that, e.g. a hairpin with *Slow down in corners*, the car **creeps**: short pushes at Slowest speed, coasting in between |
-| Stuck check (back-up) | picture change below 0.8 for 2.5 s | **median** picture change over 2 s below 3 (halved while creeping): a real camera's picture changes far more, and a soft wall flexes. Tuned on rc5's track recordings: backs up 2–6 s after hitting the duct instead of 5–12 s |
+| Slowing down (corners, obstacles) | any amount: a moving simulated car keeps rolling | never below **Slowest speed** (Self‑Drive, default 0.12): below it the real motor stalls, and the car would stop in the corner and back up for nothing |
+| Stuck check (back-up) | picture change below 0.8 for 2.5 s | **median** picture change over 2 s below 3: a real camera's picture changes far more, and a soft wall flexes. Tuned on rc5's track recordings: backs up 2–6 s after hitting the duct instead of 5–12 s |
 | Obstacles | cones, boxes, barrels; boxes drawn by the simulator | **boxes only**; students drag the boxes on each picture (a trained detector pre-draws them) |
 | Obstacles step 1 | Course (obstacle layout) | **Setup**: camera tilt, so distances on the floor are right (a box 1 m ahead) |
 | Detector | Faster R‑CNN or SSDlite | Faster R‑CNN MobileNetV3‑320 (60 ms per frame on the Orin Nano; SSDlite is 145 ms there) |
