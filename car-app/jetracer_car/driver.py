@@ -34,6 +34,7 @@ class DriveSettings:
                                    # pressed into a soft wall 1-5 (it flexes), driving ~19.
     motion_window: float = 0.5
     reverse_seconds: float = 0.6   # how long it backs up
+    center_seconds: float = 0.5    # before backing up: stopped, wheels turning back to centre
     max_recoveries: int = 6
     progress_seconds: float = 3.0
     frozen_seconds: float = 0.4
@@ -97,12 +98,15 @@ class AutoDriver:
             self._thread.join(timeout=2.0)
 
     def _back_up(self):
-        """Stuck (hit a wall): back straight out, wheels centred, then the model takes over again."""
+        """Stuck (hit a wall): stop, centre the wheels, then back straight out; then the model takes over again."""
         cfg = self.settings
         self.state["mode"] = "recovering: backing up"
         if self.recorder:
             self.recorder.event("back-up", steer=0.0, throttle=-abs(cfg.reverse_speed))
-        self._steer(0.0)  # straight back
+        self._throttle(0.0)  # stop pushing into the wall, so the wheels are free to turn back
+        self._steer(0.0)
+        time.sleep(cfg.center_seconds)  # the wheels reach centre before the car moves
+        self._steer(0.0)
         rev = -abs(cfg.reverse_speed)  # the ESC reverses only after brake -> neutral -> reverse
         for t, secs in ((rev, 0.15), (0.0, 0.15), (rev, cfg.reverse_seconds), (0.0, 0.3)):
             self._throttle(t)
