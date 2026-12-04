@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JetRacer</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body data-mode="drive">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="brand-name">JetRacer</span>
+      <span class="car-pill" id="car-name" title="The car this page drives"></span>
+    </div>
+    <nav class="segmented" id="modes" role="tablist" aria-label="Steps">
+      <button role="tab" data-mode="drive"><span class="step">1</span>Drive</button>
+      <button role="tab" data-mode="collect"><span class="step">2</span>Collect</button>
+      <button role="tab" data-mode="train"><span class="step">3</span>Train</button>
+      <button role="tab" data-mode="selfdrive"><span class="step">4</span>Self‑Drive</button>
+      <button role="tab" data-mode="obstacles"><span class="step">5</span>Obstacles</button>
+      <span class="segment-thumb" aria-hidden="true"></span>
+    </nav>
+    <div class="top-actions">
+      <button class="stop-button" id="stop-button" title="Stop the car (Esc)">Stop <kbd>Esc</kbd></button>
+      <button class="icon-button" id="help-button" title="Keyboard shortcuts (?)">?</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="camera card" id="camera-card">
+        <img id="camera" src="/stream/camera" alt="What the car's camera sees" draggable="false">
+        <div class="camera-label"><span class="live-dot"></span><span id="camera-caption">Camera</span></div>
+        <div class="ring" id="ring"></div>
+        <div class="flash" id="flash"></div>
+        <div class="status-pill hidden" id="drive-pill"></div>
+        <!-- Obstacles · Photos: draw the boxes on a still picture -->
+        <div class="editor hidden" id="editor">
+          <img id="editor-img" alt="The picture to label" draggable="false">
+          <div class="editor-boxes" id="editor-boxes"></div>
+          <div class="editor-bar">
+            <span id="editor-hint">Drag a box around every box obstacle. Click a box to remove it.</span>
+            <button class="button secondary" id="editor-cancel"><kbd>Esc</kbd> Discard</button>
+            <button class="button primary" id="editor-save"><kbd>Enter</kbd> Save picture</button>
+          </div>
+        </div>
+      </div>
+      <div class="hints" id="hints"></div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card car-card">
+        <div class="card-head">
+          <h3>Car <span id="car-name-2"></span></h3>
+          <span class="muted small" id="car-fps"></span>
+        </div>
+        <div class="car-lines">
+          <div class="car-line"><i class="status-dot" id="cam-dot"></i><span id="cam-text">Camera</span></div>
+          <div class="car-line"><i class="status-dot" id="servo-dot"></i><span id="servo-text">Servo driver</span></div>
+          <div class="car-line"><i class="status-dot ok"></i><span id="gpu-text">GPU</span></div>
+        </div>
+      </div>
+
+      <!-- 1 · Drive -->
+      <div class="card panel" data-panel="drive">
+        <h2>Drive the car</h2>
+        <p class="muted">Hold the arrow keys or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. The car stops when you
+          let go. Back brakes first; release and press again to reverse.</p>
+        <div class="dpad" id="dpad">
+          <button data-key="ArrowUp" class="up" aria-label="Forward">▲</button>
+          <button data-key="ArrowLeft" class="left" aria-label="Left">◀</button>
+          <button data-key="ArrowDown" class="down" aria-label="Back">▼</button>
+          <button data-key="ArrowRight" class="right" aria-label="Right">▶</button>
+        </div>
+        <div class="field">
+          <div class="field-row"><div class="label">Top speed<span class="hint">for W A S D, here and in Collect and Obstacles</span></div><span class="value" id="speed-limit-value"></span></div>
+          <input type="range" id="speed-limit" min="0.05" max="0.6" step="0.01">
+        </div>
+        <div class="tiles three">
+          <div class="tile"><span class="tile-value" id="t-steer">0.00</span><span class="tile-label">steering</span></div>
+          <div class="tile"><span class="tile-value" id="t-throttle">0.00</span><span class="tile-label">throttle</span></div>
+          <div class="tile"><span class="tile-value" id="t-fps">–</span><span class="tile-label">camera fps</span></div>
+        </div>
+        <p class="muted small">Start slowly: the real car is much faster than it looks on the screen.</p>
+      </div>
+
+      <!-- 2 · Collect -->
+      <div class="card panel" data-panel="collect">
+        <div class="collect-head">
+          <div class="ring-progress" id="collect-ring">
+            <svg viewBox="0 0 44 44"><circle class="track" cx="22" cy="22" r="19"/><circle class="bar" cx="22" cy="22" r="19"/></svg>
+            <span id="collect-count">0</span>
+          </div>
+          <div>
+            <h2>Collect images</h2>
+            <p class="muted" id="collect-sub">Drive with W A S D, stop, then click the camera where the car should drive.</p>
+          </div>
+        </div>
+        <div class="snapshot-row">
+          <div class="snapshot" id="snapshot"><span class="muted small">Your last click appears here</span></div>
+          <div class="snapshot-actions">
+            <span class="muted small">Go all the way around, slowly. Also take images near the edges and at an angle,
+              clicking back toward the lane: they teach the car to recover.</span>
+            <button class="button secondary" data-action="undo"><kbd>U</kbd> Undo last</button>
+          </div>
+        </div>
+        <div class="list">
+          <label class="row"><span>Show model prediction <span class="muted small">(<kbd>P</kbd>)</span></span><input type="checkbox" class="switch" id="opt-preview"></label>
+          <div class="row"><span>Dataset</span>
+            <div class="mini-segmented" id="dataset"><button data-value="A">A</button><button data-value="B">B</button></div>
+          </div>
+        </div>
+        <button class="button text danger" data-action="clear">Delete all images in this dataset…</button>
+      </div>
+
+      <!-- 3 · Train -->
+      <div class="card panel" data-panel="train">
+        <h2>Train the model</h2>
+        <p class="muted" id="train-sub">Learns to point where you clicked. Change the hyperparameters to make it better.</p>
+        <div class="list">
+          <div class="row"><span>Datasets</span>
+            <div class="chips" id="train-datasets">
+              <label class="chip"><input type="checkbox" value="A" checked><span>A <b id="count-A">0</b></span></label>
+              <label class="chip"><input type="checkbox" value="B"><span>B <b id="count-B">0</b></span></label>
+            </div>
+          </div>
+          <div class="row"><div class="label">Network<span class="hint" id="net-hint"></span></div><span class="value-text">ResNet‑18</span></div>
+          <div class="row"><div class="label">Epochs<span class="hint">passes over all images</span></div>
+            <div class="stepper"><button id="epochs-minus" aria-label="Fewer">−</button><span id="epochs">25</span><button id="epochs-plus" aria-label="More">+</button></div>
+          </div>
+        </div>
+        <details class="disclosure" id="hp">
+          <summary>Hyperparameters <span class="badge hidden" id="hp-changed"></span></summary>
+          <h4 class="group">Network</h4>
+          <div class="list">
+          <div class="row"><div class="label">Start from ImageNet weights<span class="hint">learns faster from few images</span></div><input type="checkbox" class="switch" data-setting="pretrained"></div>
+          <div class="row"><div class="label">Layers to train<span class="hint">the others stay frozen</span></div><select class="select" data-setting="train_layers"><option value="all">All layers</option><option value="layer2">Blocks 2–4 + output</option><option value="layer3">Blocks 3–4 + output</option><option value="layer4">Block 4 + output</option><option value="fc">Output layer only</option></select></div>
+          </div>
+          <div class="field" data-row="dropout"><div class="field-row"><div class="label">Dropout<span class="hint">randomly drops features while training</span></div><span class="value" data-value-of="dropout"></span></div>
+            <input type="range" data-setting="dropout" min="0" max="0.8" step="0.05"></div>
+          <h4 class="group">Optimizer</h4>
+          <div class="list">
+          <div class="row"><div class="label">Optimizer</div><select class="select" data-setting="optimizer"><option value="adam">Adam</option><option value="adamw">AdamW</option><option value="sgd">SGD</option><option value="rmsprop">RMSprop</option></select></div>
+          <div class="row"><div class="label">Learning rate<span class="hint">size of each update</span></div><select class="select" data-setting="lr"><option value="0.00001">0.00001</option><option value="0.00003">0.00003</option><option value="0.0001">0.0001</option><option value="0.0003">0.0003</option><option value="0.001">0.001</option><option value="0.003">0.003</option><option value="0.01">0.01</option><option value="0.03">0.03</option></select></div>
+          <div class="row"><div class="label">Weight decay<span class="hint">keeps weights small</span></div><select class="select" data-setting="weight_decay"><option value="0">none</option><option value="0.00001">0.00001</option><option value="0.0001">0.0001</option><option value="0.001">0.001</option><option value="0.01">0.01</option></select></div>
+          <div class="row"><div class="label">Learning-rate schedule</div><select class="select" data-setting="schedule"><option value="constant">Constant</option><option value="step">Step (÷10 at 50%, 75%)</option><option value="cosine">Cosine</option><option value="onecycle">One-cycle</option></select></div>
+          <div class="row"><div class="label">Batch size<span class="hint">images per update</span></div><div class="mini-segmented" data-setting="batch_size"><button data-value="4">4</button><button data-value="8">8</button><button data-value="16">16</button><button data-value="32">32</button><button data-value="64">64</button></div></div>
+          </div>
+          <div class="field" data-row="momentum"><div class="field-row"><div class="label">Momentum<span class="hint">SGD and RMSprop</span></div><span class="value" data-value-of="momentum"></span></div>
+            <input type="range" data-setting="momentum" min="0" max="0.99" step="0.01"></div>
+          <h4 class="group">Loss and validation</h4>
+          <div class="list">
+          <div class="row"><div class="label">Loss function</div><select class="select" data-setting="loss"><option value="mse">Mean squared error</option><option value="l1">Mean absolute error</option><option value="huber">Huber</option></select></div>
+          <div class="row"><div class="label">Validation images<span class="hint">held back to test the model</span></div><div class="mini-segmented" data-setting="val_split"><button data-value="0">0%</button><button data-value="0.1">10%</button><button data-value="0.2">20%</button><button data-value="0.3">30%</button></div></div>
+          <div class="row needs-val"><div class="label">Keep the best epoch<span class="hint">the one with the lowest validation error</span></div><input type="checkbox" class="switch" data-setting="keep_best"></div>
+          </div>
+          <h4 class="group">Augmentation <span class="hint inline">random changes to each training image</span></h4>
+          <div class="list">
+          <div class="row"><div class="label">Mirror images<span class="hint">flips left and right</span></div><input type="checkbox" class="switch" data-setting="hflip"></div>
+          </div>
+          <div class="field" data-row="brightness"><div class="field-row"><div class="label">Brightness</div><span class="value" data-value-of="brightness"></span></div>
+            <input type="range" data-setting="brightness" min="0" max="1" step="0.05"></div>
+          <div class="field" data-row="contrast"><div class="field-row"><div class="label">Contrast</div><span class="value" data-value-of="contrast"></span></div>
+            <input type="range" data-setting="contrast" min="0" max="1" step="0.05"></div>
+          <div class="field" data-row="saturation"><div class="field-row"><div class="label">Saturation</div><span class="value" data-value-of="saturation"></span></div>
+            <input type="range" data-setting="saturation" min="0" max="1" step="0.05"></div>
+          <div class="field" data-row="hue"><div class="field-row"><div class="label">Hue</div><span class="value" data-value-of="hue"></span></div>
+            <input type="range" data-setting="hue" min="0" max="0.5" step="0.05"></div>
+          <h4 class="group">Speed</h4>
+          <div class="list">
+          <div class="row"><div class="label">Mixed precision<span class="hint">faster training, less GPU memory</span></div><input type="checkbox" class="switch" data-setting="mixed_precision"></div>
+          </div>
+          <button class="button text" id="hp-defaults">Reset to defaults</button>
+        </details>
+        <button class="button primary wide large" id="train-button">Train model</button>
+        <div class="progress" id="train-progress"><div class="progress-bar" id="train-bar"></div></div>
+        <div class="field-row"><span class="muted small" id="train-status">Not trained yet</span><span class="muted small" id="train-loss"></span></div>
+        <canvas id="loss-chart" height="110"></canvas>
+        <div class="chart-legend"><span><i class="line blue"></i>training loss</span><span id="legend-val"><i class="line orange"></i>validation error</span><span id="legend-goal"><i class="line green dashed"></i>good (0.02)</span></div>
+        <div class="callout" id="model-callout">
+          <span id="model-text">No model yet</span>
+          <button class="button text" id="go-selfdrive">Open Self‑Drive →</button>
+        </div>
+        <p class="muted small">Good models reach a loss below 0.02. If the car misses a corner, collect 15–20 more images there and train again.</p>
+        <details class="disclosure" id="runs-box">
+          <summary>Training runs <span class="muted small" id="runs-count"></span></summary>
+          <p class="muted small">Each run's settings and results. Best laps are added when you time laps in Self‑Drive.</p>
+          <div class="runs" id="runs"></div>
+        </details>
+      </div>
+
+      <!-- 4 · Self-Drive -->
+      <div class="card panel" data-panel="selfdrive">
+        <div class="drive-head">
+          <button class="go-button" id="go-button" aria-label="Start or stop"><span id="go-label">Start</span></button>
+          <div>
+            <h2>Self‑drive</h2>
+            <p class="muted" id="drive-sub">Your model steers. Press <kbd>Space</kbd> to start or stop.</p>
+          </div>
+        </div>
+        <div class="tiles five">
+          <div class="tile"><span class="tile-value" id="s-laps">0</span><span class="tile-label">laps</span></div>
+          <div class="tile"><span class="tile-value" id="s-last">–</span><span class="tile-label">last lap</span></div>
+          <div class="tile"><span class="tile-value" id="s-best">–</span><span class="tile-label">best lap</span></div>
+          <div class="tile"><span class="tile-value" id="s-backups">0</span><span class="tile-label">back-ups</span></div>
+          <div class="tile"><span class="tile-value" id="s-fps">–</span><span class="tile-label">fps</span></div>
+        </div>
+        <button class="button secondary wide" id="lap-button"><kbd>L</kbd> Lap: press as the car crosses the line</button>
+        <p class="muted small model-line" id="drive-model"></p>
+        <div class="field"><div class="field-row"><span>Speed</span><span class="value" id="v-throttle"></span></div>
+          <input type="range" id="throttle" min="0.05" max="0.6" step="0.01"></div>
+        <div class="field"><div class="field-row"><span>Slow down in corners</span><span class="value" id="v-corner"></span></div>
+          <input type="range" id="corner_slowdown" min="0" max="0.8" step="0.05"></div>
+        <div class="field"><div class="field-row"><span>Steering strength</span><span class="value" id="v-gain"></span></div>
+          <input type="range" id="steering_gain" min="0.4" max="2.0" step="0.05"></div>
+        <div class="field"><div class="field-row"><span>Smoothness</span><span class="value" id="v-smoothing"></span></div>
+          <input type="range" id="smoothing" min="0" max="0.85" step="0.05"></div>
+        <div class="field"><div class="field-row"><span>Steering limit</span><span class="value" id="v-max"></span></div>
+          <input type="range" id="max_steer" min="0.3" max="1.0" step="0.05"></div>
+        <div class="field"><div class="field-row"><div class="label">Steering trim<span class="hint">if it pulls to one side on straights</span></div><span class="value" id="v-bias"></span></div>
+          <input type="range" id="steering_bias" min="-0.3" max="0.3" step="0.01"></div>
+        <p class="muted small">It stops by itself after 10 minutes, after 6 back-ups in a row, if the camera stops, or if
+          this page stops checking in (closed tab, Wi‑Fi drop).</p>
+      </div>
+
+      <!-- 5 · Obstacles -->
+      <div class="card panel" data-panel="obstacles">
+        <h2>Obstacle avoidance</h2>
+        <p class="muted">Your road-following model from steps 2–4 keeps the car in the lane. Here you add a detector for
+          the boxes on the track and teach the car how to get around them.</p>
+        <div class="substeps" id="obs-steps">
+          <button data-sub="setup"><span class="step">1</span>Setup</button>
+          <button data-sub="photos"><span class="step">2</span>Photos</button>
+          <button data-sub="detector"><span class="step">3</span>Detector</button>
+          <button data-sub="teach"><span class="step">4</span>Teach</button>
+          <button data-sub="drive"><span class="step">5</span>Drive</button>
+        </div>
+
+        <section class="sub" data-sub="setup">
+          <h3>Set up the camera</h3>
+          <p class="muted small">The car tells how far a box is from where its bottom edge is in the picture. For that it
+            needs the camera's tilt. Put a box on the floor <b>exactly 1 m in front of the bumper</b>, in the middle,
+            then move <b>Camera tilt</b> until the green 1 m line touches the bottom of the box.</p>
+          <div class="field"><div class="field-row"><div class="label">Camera tilt<span class="hint">degrees down</span></div><span class="value" id="obs-v-pitch"></span></div>
+            <input type="range" data-setup="pitch" min="0" max="60" step="0.5"></div>
+          <div class="field"><div class="field-row"><div class="label">Camera height<span class="hint">lens above the floor, measured</span></div><span class="value" id="obs-v-height"></span></div>
+            <input type="range" data-setup="height" min="0.05" max="0.3" step="0.005"></div>
+          <div class="field"><div class="field-row"><div class="label">Lane width<span class="hint">measure the track (orange lines)</span></div><span class="value" id="obs-v-lane_width_setup"></span></div>
+            <input type="range" data-setup="lane_width" min="0.4" max="2.5" step="0.01"></div>
+          <p class="muted small">Check it: move the box to 0.5 m and 1.5 m; the lines should touch it there too.</p>
+        </section>
+
+        <section class="sub" data-sub="photos">
+          <h3>Take pictures for the detector</h3>
+          <p class="muted small">Drive with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, then <b>click the camera</b>
+            (or press <kbd>C</kbd>) to take a picture. On the picture, drag a box around every box obstacle and press
+            <kbd>Enter</kbd>. Mix near and far, straight and angled, one box and several, and some pictures with none.</p>
+          <div class="tiles three">
+            <div class="tile"><span class="tile-value" id="obs-n-images">0</span><span class="tile-label">pictures</span></div>
+            <div class="tile"><span class="tile-value" id="obs-n-box">0</span><span class="tile-label">boxes drawn</span></div>
+            <div class="tile"><span class="tile-value" id="obs-n-empty">0</span><span class="tile-label">none in view</span></div>
+          </div>
+          <p class="muted small" id="obs-photos-sub">Aim for about 150–200 pictures.</p>
+          <div class="list">
+            <label class="row"><div class="label">Show detections<span class="hint">once you have a detector, it also pre-draws the boxes</span></div><input type="checkbox" class="switch obs-preview"></label>
+          </div>
+          <div class="button-grid">
+            <button class="button primary" data-obs="photo"><kbd>C</kbd> Take picture</button>
+            <button class="button secondary" data-obs="photo-undo"><kbd>U</kbd> Undo last</button>
+          </div>
+          <button class="button text danger" id="obs-clear">Delete all pictures…</button>
+        </section>
+
+        <section class="sub" data-sub="detector">
+          <h3>Train the detector</h3>
+          <p class="muted small">Starts from a detector pre-trained on everyday photos (COCO) and teaches it the boxes from your pictures.</p>
+          <div class="list">
+            <div class="row"><div class="label">Detector<span class="hint" id="obs-arch-hint"></span></div><span class="value-text" id="obs-arch">Faster R‑CNN · MobileNetV3</span></div>
+            <div class="row"><div class="label">Epochs<span class="hint">passes over all pictures</span></div>
+              <div class="stepper"><button id="obs-epochs-minus" aria-label="Fewer">−</button><span id="obs-epochs">20</span><button id="obs-epochs-plus" aria-label="More">+</button></div>
+            </div>
+          </div>
+          <button class="button primary wide large" id="obs-train">Train detector</button>
+          <div class="progress" id="obs-train-progress"><div class="progress-bar" id="obs-train-bar"></div></div>
+          <div class="field-row"><span class="muted small" id="obs-train-status">Not trained yet</span><span class="muted small" id="obs-train-loss"></span></div>
+          <canvas id="obs-loss-chart" height="110"></canvas>
+          <div class="callout" id="obs-det-callout"><span id="obs-det-text">No detector yet</span>
+            <button class="button text" data-go-sub="teach">Teach →</button></div>
+          <div class="list">
+            <label class="row"><div class="label">Show detections on the camera<span class="hint">boxes from your detector, with its confidence</span></div><input type="checkbox" class="switch obs-preview"></label>
+          </div>
+          <p class="muted small"><b>mAP@0.5</b> measures how well the detector finds boxes in pictures it didn't train
+            on: 1.00 means every box is found, with a box overlapping yours by at least half, and nothing else.
+            A low score? Take more pictures of what it misses.</p>
+        </section>
+
+        <section class="sub" data-sub="teach">
+          <h3>Teach the avoidance</h3>
+          <p class="muted small">Drive up to the boxes with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and <b>click
+            the floor where the car should drive</b> to get past them, like in step 2. Teach the whole way: while
+            approaching, beside them and just after. The car learns from what <b>your detector</b> sees (the boxes) and
+            where <b>your lane model</b> points (blue), not from the picture, so it works wherever the boxes are.</p>
+          <div class="tiles three">
+            <div class="tile"><span class="tile-value" id="obs-n-clicks">0</span><span class="tile-label">clicks</span></div>
+            <div class="tile"><span class="tile-value" id="obs-agree">–</span><span class="tile-label">agreement</span></div>
+            <div class="tile"><span class="tile-value" id="obs-agree-cm">–</span><span class="tile-label">typical miss</span></div>
+          </div>
+          <p class="muted small" id="obs-teach-sub">Aim for about 100–200 clicks.</p>
+          <div class="list">
+            <label class="row"><div class="label">Show what the car would do<span class="hint">your avoidance model, green (<kbd>P</kbd>)</span></div><input type="checkbox" class="switch" id="obs-show-avoid"></label>
+          </div>
+          <div class="button-grid">
+            <button class="button secondary" data-obs="teach-undo"><kbd>U</kbd> Undo last</button>
+            <button class="button text danger" id="obs-teach-clear">Delete all clicks…</button>
+          </div>
+          <button class="button primary wide large" id="obs-teach-train">Train avoidance</button>
+          <div class="progress"><div class="progress-bar" id="obs-teach-bar"></div></div>
+          <div class="field-row"><span class="muted small" id="obs-teach-status"></span></div>
+          <div class="callout" id="obs-avoid-callout"><span id="obs-avoid-text">No avoidance model yet</span>
+            <button class="button text" data-go-sub="drive">Drive →</button></div>
+          <p class="muted small"><b>Agreement</b>: how often the model picks a spot within 20 cm of yours, on clicks it
+            didn't train on. Teach the same situation the same way each time.</p>
+        </section>
+
+        <section class="sub" data-sub="drive">
+          <div class="drive-head">
+            <button class="go-button" id="obs-go" aria-label="Start or stop"><span id="obs-go-label">Start</span></button>
+            <div>
+              <h2>Drive around obstacles</h2>
+              <p class="muted" id="obs-drive-sub">Press <kbd>Space</kbd> to start or stop.</p>
+            </div>
+          </div>
+          <div class="mini-segmented wide-seg" id="obs-use-detector">
+            <button data-value="0">Lane model only</button><button data-value="1">+ detector + avoidance</button>
+          </div>
+          <div class="tiles five">
+            <div class="tile"><span class="tile-value" id="obs-laps">0</span><span class="tile-label">laps</span></div>
+            <div class="tile"><span class="tile-value" id="obs-best">–</span><span class="tile-label">best lap</span></div>
+            <div class="tile"><span class="tile-value" id="obs-avoids">0</span><span class="tile-label">avoided</span></div>
+            <div class="tile"><span class="tile-value" id="obs-backups">0</span><span class="tile-label">back-ups</span></div>
+            <div class="tile"><span class="tile-value" id="obs-fps">–</span><span class="tile-label">fps</span></div>
+          </div>
+          <button class="button secondary wide" id="obs-lap-button"><kbd>L</kbd> Lap: press as the car crosses the line</button>
+          <p class="muted small model-line" id="obs-drive-models"></p>
+          <div class="field"><div class="field-row"><span>Speed</span><span class="value" id="obs-v-throttle"></span></div>
+            <input type="range" data-obs-setting="throttle" min="0.05" max="0.6" step="0.01"></div>
+          <div class="field"><div class="field-row"><div class="label">Start avoiding at<span class="hint">gap between bumper and box</span></div><span class="value" id="obs-v-trigger"></span></div>
+            <input type="range" data-obs-setting="trigger" min="0.5" max="2.5" step="0.05"></div>
+          <div class="field"><div class="field-row"><span>Speed while avoiding</span><span class="value" id="obs-v-avoid_speed"></span></div>
+            <input type="range" data-obs-setting="avoid_speed" min="0.3" max="1.0" step="0.05"></div>
+          <div class="field"><div class="field-row"><div class="label">Detector confidence<span class="hint">boxes below this are ignored</span></div><span class="value" id="obs-v-threshold"></span></div>
+            <input type="range" data-obs-setting="threshold" min="0.1" max="0.95" step="0.05"></div>
+          <details class="disclosure">
+            <summary>More settings</summary>
+            <div class="field"><div class="field-row"><div class="label">Frames to confirm<span class="hint">seen this many times in a row</span></div><span class="value" id="obs-v-confirm"></span></div>
+              <input type="range" data-obs-setting="confirm" min="1" max="6" step="1"></div>
+            <div class="field"><div class="field-row"><div class="label">Straight on after passing<span class="hint">once the boxes are out of view</span></div><span class="value" id="obs-v-hold"></span></div>
+              <input type="range" data-obs-setting="hold" min="0" max="2" step="0.05"></div>
+            <div class="field"><div class="field-row"><div class="label">Hand back to the lane model<span class="hint">seconds</span></div><span class="value" id="obs-v-blend"></span></div>
+              <input type="range" data-obs-setting="blend" min="0.1" max="1.5" step="0.05"></div>
+          </details>
+          <p class="muted small">How it decides: your detector's boxes show where obstacles stand (box bottom = floor);
+            your lane model shows the lane centre. When a box is closer than <i>Start avoiding at</i>, your
+            avoidance model picks where to drive from what you taught it; once past, the lane model steers again.
+            Steering strength, smoothness and trim come from Self‑Drive.</p>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="sheet-backdrop hidden" id="confirm-sheet">
+    <div class="sheet">
+      <h3 id="confirm-title">Delete all images?</h3>
+      <p class="muted" id="confirm-text">This can't be undone.</p>
+      <div class="sheet-actions">
+        <button class="button secondary" id="confirm-cancel">Cancel</button>
+        <button class="button destructive" id="confirm-ok">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="help-sheet">
+    <div class="sheet wide-sheet">
+      <h3>Keyboard shortcuts</h3>
+      <div class="shortcut-columns">
+        <div><h4>Anywhere</h4>
+          <p><kbd>Esc</kbd> stop the car</p><p><kbd>1</kbd>–<kbd>5</kbd> switch step</p><p><kbd>?</kbd> this help</p></div>
+        <div><h4>Drive</h4>
+          <p><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hold to drive</p><p><kbd>Space</kbd> stop</p></div>
+        <div><h4>Collect</h4>
+          <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</p>
+          <p>Click the camera: save an image</p>
+          <p><kbd>U</kbd> undo · <kbd>P</kbd> prediction</p></div>
+        <div><h4>Train / Self‑Drive</h4>
+          <p><kbd>Enter</kbd> train</p><p><kbd>Space</kbd> start / stop</p><p><kbd>L</kbd> lap (as the car crosses the line)</p></div>
+        <div><h4>Obstacles</h4>
+          <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</p>
+          <p><kbd>C</kbd> picture · <kbd>Enter</kbd> save it · <kbd>U</kbd> undo</p>
+          <p><kbd>P</kbd> preview (Teach)</p>
+          <p><kbd>Space</kbd> start / stop · <kbd>L</kbd> lap (Drive)</p></div>
+      </div>
+      <div class="sheet-actions"><button class="button primary" id="help-close">Done</button></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

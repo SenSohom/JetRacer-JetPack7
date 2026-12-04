@@ -25,8 +25,12 @@ The original [**NVIDIA-AI-IOT/jetracer**](https://github.com/NVIDIA-AI-IOT/jetra
 
 > [!IMPORTANT]
 > **Check which JetPack the Jetson has first:** `head -1 /etc/nv_tegra_release`
-> - `R39 (release), REVISION: 2.1` → **JetPack 7.2.1**: follow this guide (IMX219 camera).
-> - `R36 (release), REVISION: 5.x` → **JetPack 6.2**: these cars have a **Logitech USB webcam** and a **Tamiya TBLE-02S ESC**. Follow [**`Tamiya-ESC02S/`**](Tamiya-ESC02S/README.md) instead. It has a one-command setup script and the ESC calibration (staff only).
+> - `R39 (release), REVISION: 2.1` → **JetPack 7.2.1**: the ECE cars (`ece381-NN`). Follow this guide (IMX219 camera).
+> - `R36 (release), REVISION: 5.x` → **JetPack 6.2**: the RC cars (`rc4`, `rc5`, `rc6`) with a **Tamiya TBLE-02S ESC** and a Logitech USB webcam (rc4: IMX219). Follow [**`Tamiya-ESC02S/`**](Tamiya-ESC02S/README.md) instead. It has a one-command setup script and the ESC calibration (staff only).
+
+> [!TIP]
+> Students drive the cars with the **JetRacer app** in [`car-app/`](car-app/): the JetRacer Simulator's app on the
+> real car (Drive, Collect, Train, Self‑Drive, Obstacles), instead of the Jupyter notebooks.
 
 ## 📊 Status
 
