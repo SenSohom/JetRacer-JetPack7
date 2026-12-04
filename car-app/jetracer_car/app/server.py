@@ -1079,7 +1079,7 @@ def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=No
     def bye(signum, frame):  # SSH logout (SIGHUP) or kill (SIGTERM): stop the car before exiting
         raise KeyboardInterrupt
 
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):  # SIGINT too: a background start ignores Ctrl+C
         signal.signal(sig, bye)
     t0 = time.time()
     while camera.frame is None and not camera.error and time.time() - t0 < 8:

@@ -47,8 +47,10 @@ training 105–230 images/s (a 200-image, 25-epoch run takes about a minute).
 - Self-driving stops when the browser stops checking in for 3 s, after 10 minutes, after 6 back-ups in a row, and
   when the camera stops.
 - Ctrl+C, closing the SSH session (SIGHUP) and `kill` (SIGTERM) put the car at neutral before the app exits.
-- The app listens on `127.0.0.1:8765` only: it is reached through the SSH tunnel, so only someone with the car's
-  password can drive it.
+- The app listens on the car itself only (`127.0.0.1:8765`) and is reached through the SSH tunnel
+  (`ssh -L 8765:localhost:8765 ...`). So it works the same whichever way the laptop reaches the car (USB-C cable
+  at `192.168.55.1`, Wi‑Fi, or the name `<car>.local`), and only someone with the car's password can drive it.
+  For other setups: `jetracer-car --port N` and `--host ADDRESS`.
 
 ## Files (in `~/jetracer/notebooks`, same formats as the simulator and the old notebooks)
 

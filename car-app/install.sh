@@ -37,7 +37,8 @@ from jetracer_car.hardware import camera_kind, camera_label
 print(f"   PyTorch {torch.__version__}, CUDA {torch.cuda.is_available()}")
 print(f"   camera: {camera_label(camera_kind())}")
 EOF
-if /usr/sbin/i2cdetect -y -r 7 2>/dev/null | grep -q " 40 "; then
+i2c="$(/usr/sbin/i2cdetect -y -r 7 2>/dev/null || true)"   # (grep -q in a pipe + pipefail = false alarm)
+if grep -q "^40: 40" <<<"$i2c"; then
   echo "   servo driver (PCA9685) found on I2C bus 7"
 else
   echo "   WARNING: no servo driver at 0x40 on I2C bus 7: check the wiring"
