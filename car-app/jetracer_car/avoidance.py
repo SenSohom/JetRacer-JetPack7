@@ -399,8 +399,8 @@ class ObstacleDriver(AutoDriver):
         self.state.update(phase="cruise", side=None, det_ms=0.0, avoids=0)
         self._from_steer = 0.0
 
-    def _back_up(self, direction):
-        super()._back_up(direction)
+    def _back_up(self):
+        super()._back_up()
         if self.avoider is not None:
             self.avoider.reset()
 

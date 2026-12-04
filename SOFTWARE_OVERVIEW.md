@@ -97,7 +97,7 @@ flowchart TD
   St --> W[servo, ESC]
   Th --> W
   F --> Mo[picture change over 0.5 s<br/>56×56 grey]
-  Mo -->|barely changes for a while| R["stuck → back up:<br/>brake → neutral → reverse,<br/>steering the nose back toward the lane"]
+  Mo -->|barely changes for a while| R["stuck → stop, centre the wheels,<br/>then back straight out:<br/>brake → neutral → reverse"]
   R --> F
 ```
 
@@ -105,8 +105,9 @@ flowchart TD
   exponential smoothing. All are sliders students tune live.
 - **Speed** can drop in corners ("slow down in corners").
 - **Recovery instead of stopping**, because real cars hit walls:
-  - **Stuck** (the picture barely changes although the throttle is on): back up and steer the nose back
-    toward the lane, then drive on. It gives up after 6 back-ups in a row.
+  - **Stuck** (the picture barely changes although the throttle is on, e.g. after hitting a wall): stop,
+    centre the wheels (0.5 s), then back straight out, at the Reverse speed for the Reverse time (sliders), then the model
+    takes over again. The ESC needs brake → neutral → reverse to go backwards. It gives up after 6 back-ups in a row.
   - **Camera stall** (no new frame for 0.4 s): wait at neutral and drive on when frames return. It stops if the
     camera is gone for 5 s.
   - **I²C glitches** are retried. It stops only after 40 failures in a row.
@@ -209,8 +210,9 @@ so the network stays unbiased.
 | **Recording** the camera and every decision on the car shows the cause directly | The model asks for too little steering at the tightest corner, so it needs more training images there |
 
 Changes for these, still being tested on rc5's track:
+- back-ups stop, centre the wheels, then go straight back (earlier: full lock the other way, to swing the nose toward the lane);
 - Reverse speed, reverse time and slowest-speed sliders;
-- "creeping" through hairpins with short throttle pushes below the stall speed;
+- slowing down in corners never goes below a "slowest speed", so the car keeps rolling through the corner;
 - a stuck check based on the median picture change, which backs up 2–6 s after hitting the duct instead of 5–12 s;
 - a staff recording mode, `jetracer-car --record`.
 

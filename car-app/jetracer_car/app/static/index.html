@@ -210,8 +210,14 @@
         <p class="muted small model-line" id="drive-model"></p>
         <div class="field"><div class="field-row"><span>Speed</span><span class="value" id="v-throttle"></span></div>
           <input type="range" id="throttle" min="0.05" max="0.6" step="0.01"></div>
+        <div class="field"><div class="field-row"><div class="label">Reverse speed<span class="hint">when it backs up after getting stuck</span></div><span class="value" id="v-reverse"></span></div>
+          <input type="range" id="reverse_speed" min="0.1" max="0.6" step="0.01"></div>
+        <div class="field"><div class="field-row"><div class="label">Reverse time<span class="hint">how long it backs up; shorter if it hits the wall behind</span></div><span class="value" id="v-reverse-time"></span></div>
+          <input type="range" id="reverse_seconds" min="0.2" max="1.5" step="0.1"></div>
         <div class="field"><div class="field-row"><span>Slow down in corners</span><span class="value" id="v-corner"></span></div>
           <input type="range" id="corner_slowdown" min="0" max="0.8" step="0.05"></div>
+        <div class="field"><div class="field-row"><div class="label">Slowest speed<span class="hint">corners never go slower, so the car keeps rolling; below it the motor stalls</span></div><span class="value" id="v-min-speed"></span></div>
+          <input type="range" id="min_speed" min="0.05" max="0.4" step="0.01"></div>
         <div class="field"><div class="field-row"><span>Steering strength</span><span class="value" id="v-gain"></span></div>
           <input type="range" id="steering_gain" min="0.4" max="2.0" step="0.05"></div>
         <div class="field"><div class="field-row"><span>Smoothness</span><span class="value" id="v-smoothing"></span></div>
