@@ -1,0 +1,22 @@
+# Install PyTorch with CUDA first (see README), then:  pip install -r requirements.txt
+jupyterlab>=4
+ipywidgets>=8
+ipyevents>=2
+traitlets
+numpy
+scipy>=1.13
+opencv-python>=4.9
+pillow>=9.1
+matplotlib
+scikit-image>=0.22   # converting race maps (import_map)
+# RoboRacer / F1TENTH gym (vendored in third_party/f1tenth_gym) and its dependencies
+gymnasium>=0.29.1,<0.30
+numba>=0.59
+PyYAML>=5.3.1
+yamldataclassconfig>=1.5,<2
+pandas>=2
+requests>=2.31
+# optional: the gym's own top-down desktop window (make_env(render_mode="human"))
+# pyqtgraph>=0.13.7,<0.14
+# pyqt6>=6.7.1,<7
+# PyOpenGL

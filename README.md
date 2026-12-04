@@ -61,6 +61,8 @@ flowchart LR
 | [`scripts/jetracer_jp7_patch.py`](scripts/jetracer_jp7_patch.py) | Patches a fresh clone of the original jetracer repo for JetPack 7 (safe to run more than once) |
 | [`scripts/manual_control_test.py`](scripts/manual_control_test.py) | Steering and throttle tests on PCA9685 channels 0 and 1 |
 | [`car-app/`](car-app/README.md) | **The JetRacer app** students use on every car (the simulator's app on the real car), with its install script |
+| [`simulator/`](simulator/README.md) | **The JetRacer Simulator** students practise on (F1TENTH gym + simulated camera, same app) |
+| [`SOFTWARE_OVERVIEW.md`](SOFTWARE_OVERVIEW.md) | **How the software works**: workflow, architecture, control loop, training, obstacles, simulator, code map |
 | [`Tamiya-ESC02S/`](Tamiya-ESC02S/README.md) | **RC cars rc4–rc6 (JetPack 6.2)** with a Tamiya TBLE-02S ESC: setup script, ESC calibration (staff) |
 
 ## Contents
