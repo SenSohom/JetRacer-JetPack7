@@ -27,11 +27,11 @@ class DriveSettings:
     max_steer: float = 1.0
     throttle: float = 0.25
     corner_slowdown: float = 0.0   # 0..1: throttle x (1 - corner_slowdown x |steering|)
-    reverse_speed: float = 0.25    # back-up speed (sent as a negative throttle)
+    reverse_speed: float = 0.11    # back-up speed (sent as a negative throttle)
     stuck_seconds: float = 2.5
     stuck_motion: float = 0.8      # image change over half a second (still ~0.2, moving >= 1.4)
     motion_window: float = 0.5
-    reverse_seconds: float = 1.0
+    reverse_seconds: float = 0.6   # how long it backs up
     max_recoveries: int = 6
     progress_seconds: float = 3.0
     frozen_seconds: float = 0.4

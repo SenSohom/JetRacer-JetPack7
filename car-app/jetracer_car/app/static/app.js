@@ -331,6 +331,7 @@ function lap() { api("/api/lap").then(refresh); }
 $("lap-button").onclick = lap;
 $("obs-lap-button").onclick = lap;
 const SLIDERS = { throttle: ["v-throttle", (v) => v.toFixed(2)], reverse_speed: ["v-reverse", (v) => v.toFixed(2)],
+                  reverse_seconds: ["v-reverse-time", (v) => `${v.toFixed(1)} s`],
                   corner_slowdown: ["v-corner", (v) => (v ? `${Math.round(v * 100)}%` : "off")],
                   steering_gain: ["v-gain", (v) => v.toFixed(2)], smoothing: ["v-smoothing", (v) => v.toFixed(2)],
                   max_steer: ["v-max", (v) => v.toFixed(2)], steering_bias: ["v-bias", (v) => (v > 0 ? "+" : "") + v.toFixed(2)] };
