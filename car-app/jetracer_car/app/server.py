@@ -1073,7 +1073,7 @@ def _is_own_app(port) -> bool:
         return False
 
 
-def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=None, record_dir=None):
+def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=None, record_dir=None, stuck_motion=None):
     import signal
     from ..hardware import car_name
     try:
@@ -1088,6 +1088,8 @@ def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=No
     car = car or Car()
     app = CarApp(workspace, camera, car, name or car_name())
     app.record_dir = record_dir
+    if stuck_motion is not None:  # a camera whose picture changes differently (the simulator's)
+        app.settings.stuck_motion = stuck_motion
     Handler.app = app
     server.daemon_threads = True
 

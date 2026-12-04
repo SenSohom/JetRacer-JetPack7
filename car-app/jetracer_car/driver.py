@@ -27,10 +27,13 @@ class DriveSettings:
     max_steer: float = 1.0
     throttle: float = 0.25
     corner_slowdown: float = 0.0   # 0..1: throttle x (1 - corner_slowdown x |steering|)
-    min_speed: float = 0.12        # slowing down (corners, obstacles) never goes below this: below it the motor stalls
+    min_speed: float = 0.12        # slowest steady speed: below it the motor stalls, so slower means short pushes
+    pulse_period: float = 0.4      # creeping (slower than min_speed): one push at min_speed per period...
+    pulse_min_on: float = 0.1      # ...lasting at least this long (the period stretches for very slow creeping)
     reverse_speed: float = 0.11    # back-up speed (sent as a negative throttle)
-    stuck_seconds: float = 2.5
-    stuck_motion: float = 0.8      # image change over half a second (still ~0.2, moving >= 1.4)
+    stuck_seconds: float = 2.0     # stuck: the median image change over this long is below stuck_motion
+    stuck_motion: float = 3.0      # image change over half a second. Real camera (rc5 track): still 0.3-0.5,
+                                   # pressed into a soft wall 1-5 (it flexes), driving ~19. Halved while creeping.
     motion_window: float = 0.5
     reverse_seconds: float = 0.6   # how long it backs up
     max_recoveries: int = 6
@@ -107,6 +110,19 @@ class AutoDriver:
             time.sleep(secs)
         self._steer(0.0)
 
+    def _creep(self, wanted, now):
+        """(throttle to send, creeping?). A real motor stalls below min_speed: to go slower than that (a hairpin
+        with "Slow down in corners"), push at min_speed part of the time and coast in between."""
+        cfg = self.settings
+        floor = min(cfg.throttle, cfg.min_speed)
+        if wanted >= floor - 1e-6 or floor <= 0:
+            return wanted, False
+        duty = max(0.0, wanted) / floor
+        if duty <= 0:
+            return 0.0, True
+        period = max(cfg.pulse_period, cfg.pulse_min_on / duty)
+        return (floor if (now % period) < duty * period else 0.0), True
+
     def _lane_steer(self, image, steer):
         """The road-following model's point (x, y) and the smoothed steering toward it."""
         cfg = self.settings
@@ -131,8 +147,9 @@ class AutoDriver:
         grab.start()
         steer, motion, seen = 0.0, 10.0, 0
         history = collections.deque()
+        motions = collections.deque()  # (time, motion) over the last stuck_seconds
         t0 = time.time()
-        slow_since = free_since = None
+        free_since = None
         recoveries = 0
         waiting = False
         try:
@@ -162,7 +179,8 @@ class AutoDriver:
                     time.sleep(0.003)
                     continue
                 if waiting:
-                    waiting, slow_since, free_since = False, None, None
+                    waiting, free_since = False, None
+                    motions.clear()  # the car stood still while waiting: not stuck
                     self.state["mode"] = "driving"
                     self._throttle(cfg.throttle)
                     throttle_sent = cfg.throttle
@@ -175,7 +193,8 @@ class AutoDriver:
                 if loop_dt > 0:
                     self.state["fps"] = 1 / loop_dt if not self.state["fps"] else 0.9 * self.state["fps"] + 0.1 / loop_dt
                 steer, wanted, x, y = self._control(image, latest.get("extra"), steer, now)
-                wanted = max(wanted, min(cfg.throttle, cfg.min_speed))  # a real motor stalls below its minimum
+                wanted, creeping = self._creep(wanted, now)
+                self.state["creeping"] = creeping
                 self._steer(steer)
                 if abs(throttle_sent - wanted) > 0.004:  # slider moved, or slowing for a corner
                     self._throttle(wanted)
@@ -189,22 +208,29 @@ class AutoDriver:
                     history.popleft()
                 if now - history[0][0] >= cfg.motion_window:
                     motion = float(np.abs(small - history[0][1]).mean())
-                if motion < cfg.stuck_motion and now - t0 > 2.0:
-                    slow_since = slow_since or now
-                    free_since = None
-                else:
-                    slow_since = None
+                    motions.append((now, motion))
+                while motions and motions[0][0] < now - cfg.stuck_seconds:
+                    motions.popleft()
+                # stuck = the picture has barely changed for stuck_seconds. The median, so a soft wall that flexes
+                # or someone walking past doesn't reset it; a creeping car moves less, so the bar is lower then.
+                limit = cfg.stuck_motion * (0.5 if creeping else 1.0)
+                full = len(motions) > 2 and motions[-1][0] - motions[0][0] >= 0.9 * cfg.stuck_seconds
+                still = float(np.median([m for _, m in motions])) if full else 10.0
+                stuck = full and still < limit and now - t0 > 2.0
+                if full and still >= limit:  # driving freely: after progress_seconds the back-up count starts over
                     free_since = free_since or now
                     if now - free_since > cfg.progress_seconds:
                         recoveries = 0
+                elif full:
+                    free_since = None
                 self.state.update(x=x, y=y, steer=steer, motion=motion, recoveries=recoveries)
                 self.last_image = image
                 if self.recorder:
                     self.recorder.frame(image, x=float(x), y=float(y), steer=float(steer), throttle=float(throttle_sent),
                                         motion=motion, mode=self.state["mode"], phase=self.state.get("phase", ""),
-                                        recoveries=recoveries)
+                                        recoveries=recoveries, creep=int(creeping))
 
-                if slow_since and now - slow_since > cfg.stuck_seconds:
+                if stuck:
                     recoveries += 1
                     self.state["recoveries"] = recoveries
                     if recoveries > cfg.max_recoveries:
@@ -212,8 +238,9 @@ class AutoDriver:
                         break
                     direction = np.sign(x) if abs(x) > 0.1 else (np.sign(steer) or 1.0)
                     self._back_up(direction)
-                    steer, motion, slow_since, free_since = 0.0, 10.0, None, None
+                    steer, motion, free_since = 0.0, 10.0, None
                     history.clear()
+                    motions.clear()
                     self._throttle(cfg.throttle)
                     throttle_sent = cfg.throttle
                     self.state["mode"] = "driving"
