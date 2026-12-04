@@ -23,6 +23,11 @@ The original [**NVIDIA-AI-IOT/jetracer**](https://github.com/NVIDIA-AI-IOT/jetra
 > [!CAUTION]
 > Don't follow the original [software_setup.md](https://github.com/NVIDIA-AI-IOT/jetracer/blob/master/docs/software_setup.md) on JetPack 7. Use this guide instead. The original [hardware guide](https://github.com/NVIDIA-AI-IOT/jetracer/blob/master/docs/tamiya/hardware_setup.md) is still useful for the chassis build.
 
+> [!IMPORTANT]
+> **Check which JetPack the Jetson has first:** `head -1 /etc/nv_tegra_release`
+> - `R39 (release), REVISION: 2.1` → **JetPack 7.2.1**: the ECE cars (`ece381-NN`). Follow this guide (IMX219 camera).
+> - `R36 (release), REVISION: 5.x` → **JetPack 6.2**: the RC cars (`rc4`, `rc5`, `rc6`) with a **Tamiya TBLE-02S ESC** and a Logitech USB webcam (rc4: IMX219). Follow [**`Tamiya-ESC02S/`**](Tamiya-ESC02S/README.md) instead. It has a one-command setup script and the ESC calibration (staff only).
+
 > [!TIP]
 > Students drive the cars with the **JetRacer app** in [`car-app/`](car-app/): the JetRacer Simulator's app on the
 > real car (Drive, Collect, Train, Self‑Drive, Obstacles), instead of the Jupyter notebooks.
@@ -55,6 +60,7 @@ flowchart LR
 | [`README.md`](README.md) | This guide |
 | [`scripts/jetracer_jp7_patch.py`](scripts/jetracer_jp7_patch.py) | Patches a fresh clone of the original jetracer repo for JetPack 7 (safe to run more than once) |
 | [`scripts/manual_control_test.py`](scripts/manual_control_test.py) | Steering and throttle tests on PCA9685 channels 0 and 1 |
+| [`Tamiya-ESC02S/`](Tamiya-ESC02S/README.md) | **JetPack 6.2 cars** with a USB webcam and a Tamiya TBLE-02S ESC: setup script, webcam patch, ESC calibration (staff) |
 
 ## Contents
 
@@ -145,6 +151,8 @@ Four female-to-female jumper wires. The Orin Nano's 40-pin header has the same l
 
 > [!IMPORTANT]
 > Leave the PCA9685's **OE** and **V+** header pins and the green **V+ screw terminal** unconnected.
+>
+> Wire by the **printed labels** on the board, not the wire colours. Swapped VCC/GND makes the board very hot with the power LED off (this happened on car #2). After wiring, the red **POWER** LED must be on.
 
 ### 3.2 Servo driver → car
 
@@ -550,6 +558,7 @@ sudo systemctl restart NetworkManager
 | Symptom | Cause | Fix |
 |---|---|---|
 | `192.168.55.1` unreachable | Charge-only cable, or Jetson not booted | Use a USB-C data cable. `lsusb` should show `0955:7020`. |
+| SSH "Connection refused"; `systemctl enable --now ssh` fails; `sudo sshd -t` says `no hostkeys available` | Fresh image without SSH host keys (car #2) | On the Jetson: `sudo ssh-keygen -A && sudo systemctl restart ssh` |
 | SSH over campus Wi-Fi fails ("No route to host") | Campus network blocks device-to-device connections | Use USB or a hotspot ([section 10](#10-wireless-access)) |
 | SSH or downloads keep dropping | Wi-Fi power saving, or the Jetson's Wi-Fi is off | Check `hostname -I`; turn off power saving |
 | `Temporary failure in name resolution` | Jetson isn't online, or the router's DNS is unreliable | Use a reliable network, then re-run the install |
@@ -576,7 +585,9 @@ sudo systemctl restart NetworkManager
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| Car drives at **full speed when it should be stopped** | The ESC's throttle range doesn't match the Jetson (Tamiya TBLE-02S) | **Switch the ESC off immediately** and tell your instructor. Staff: [Tamiya-ESC02S section 5](Tamiya-ESC02S/README.md#5-tamiya-tble-02s-esc-calibration-staff-only) |
 | `i2cdetect -y -r 7` has no `40` | Wrong wiring Jetson → PCA9685 | Check [3.1](#31-jetson--servo-driver-pca9685) (VCC, not V+) |
+| PCA9685 **very hot**, power LED **off**, not detected | **VCC and GND swapped** (car #2) | Unplug pin 1 at the Jetson immediately. Rewire by the board's printed labels, then check that the LED is on and `i2cdetect` shows `40`. Replace the board if it stays dark. |
 | PCA9685 output correct but the car doesn't respond | Multiplexer not switching to the Jetson; receiver not linked (LED blinking red) | Bypass the multiplexer ([3.3](#33-rc-receiver-and-multiplexer-optional-bypassed-on-car-1)) |
 | First command after start does nothing; ESC doesn't arm | Original `NvidiaRacecar` sends no pulse until a value changes | Run `jetracer_jp7_patch.py` |
 | Car keeps driving after stopping a notebook cell | Original notebooks | Run `jetracer_jp7_patch.py`. In the live notebook, set the throttle slider to 0. |
@@ -595,7 +606,7 @@ sudo systemctl restart NetworkManager
 
 **💻 Software** (on the Jetson, over USB at `192.168.55.1`)
 
-- [ ] `cat /etc/nv_tegra_release` → R39.2.x (JetPack 7.2)
+- [ ] `cat /etc/nv_tegra_release` → R39.2.x (JetPack 7.2). **R36 (JetPack 6.2)?** Use the [Tamiya-ESC02S checklist](Tamiya-ESC02S/README.md#8-per-car-checklist) instead.
 - [ ] Jetson online (`hostname -I`)
 - [ ] [5.1](#51-system-packages-and-permissions) apt packages, `usermod -aG i2c,gpio`
 - [ ] [5.2](#52-python-environment) venv `~/jr` + pinned Blinka/ServoKit

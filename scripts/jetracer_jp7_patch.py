@@ -66,8 +66,10 @@ REPLACEMENTS = [
      "camera_widget = ipywidgets.Image(format='jpeg', width=camera.width, height=camera.height)"),
     ("def save_snapshot(_, content, msg):\n    if content['event'] == 'click':\n        data = content['eventData']\n"
      "        x = data['offsetX']\n        y = data['offsetY']\n",
-     "def save_snapshot(event):\n    if event['type'] == 'click':\n"
-     "        x = int(event['dataX'])\n        y = int(event['dataY'])\n"),
+     "def save_snapshot(event):\n    if event['type'] == 'click' and event.get('boundingRectWidth'):\n"
+     "        # dataX/dataY read 0 while the live JPEG reloads, so scale the on-screen click position instead\n"
+     "        x = min(camera.width - 1, max(0, round(event['relativeX'] * camera.width / event['boundingRectWidth'])))\n"
+     "        y = min(camera.height - 1, max(0, round(event['relativeY'] * camera.height / event['boundingRectHeight'])))\n"),
     ("camera_widget.on_msg(save_snapshot)",
      "click_event = Event(source=camera_widget, watched_events=['click'])\nclick_event.on_dom_event(save_snapshot)"),
     (DRIVE_LOOP_OLD, DRIVE_LOOP_NEW),
@@ -82,6 +84,9 @@ def set_source(cell, text):
 
 
 def patch_notebook(path):
+    if not path.exists():  # the JetRacer app's install moves the old notebooks away
+        print(f"{path.name}: not there, skipped")
+        return
     nb = json.loads(path.read_text())
     changed = 0
     for cell in nb["cells"]:
@@ -128,8 +133,10 @@ for name in ["road_following.ipynb", "road_following_live.ipynb", "interactive_r
     patch_notebook(NB_DIR / name)
 
 ds = NB_DIR / "xy_dataset.py"
-src = ds.read_text()
-if "float(np.random.random(1)) > 0.5" in src:
+src = ds.read_text() if ds.exists() else ""
+if not src:
+    print("xy_dataset.py: not there, skipped")
+elif "float(np.random.random(1)) > 0.5" in src:
     ds.write_text(src.replace("float(np.random.random(1)) > 0.5", "np.random.random() > 0.5"))
     print("xy_dataset.py: numpy 2 fix")
 else:
