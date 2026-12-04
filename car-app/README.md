@@ -80,4 +80,4 @@ Testing on a PC without a car, with the simulator standing in for the camera and
 python start_car.py --sim ~/jetracer-sim --workspace /tmp/car-test --port 8790   # then open http://localhost:8790
 ```
 
-The CSI camera pipeline (cars with the IMX219) is written but has not been tested on a car yet.
+Tested on rc4, rc5, rc6, ece381-16 and ece381-41 (December 2026): the Brio 105 USB webcam at 30 fps and the IMX219 at 60 fps.

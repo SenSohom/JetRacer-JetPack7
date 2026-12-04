@@ -6,6 +6,7 @@ Safe to run more than once: already-patched files are left alone.
 What it changes:
 - jetracer/nvidia_racecar.py: send center steering / neutral throttle at startup
   (traitlets only fires on *change*, so setting 0 on a fresh object sends no pulse)
+- nvidia_racecar.py: steering_gain -0.65 -> +0.65 (our cars' servos turn the other way)
 - notebooks: torch2trt -> plain FP16 PyTorch model (torch2trt doesn't support TensorRT 10)
 - notebooks: torchvision `pretrained=` -> `weights=` (removed in newer torchvision)
 - notebooks: CSICamera capture_fps=65 (old Nano mode) -> 1280x720 @ 60 (IMX219 mode on Orin)
@@ -117,15 +118,21 @@ def patch_racecar():
     marker = "send center/neutral explicitly at startup"
     if marker in src:
         print("nvidia_racecar.py: already patched")
-        return
-    anchor = "        self.throttle_motor = self.kit.continuous_servo[self.throttle_channel]\n"
-    assert src.count(anchor) == 1, "unexpected nvidia_racecar.py layout"
-    src = src.replace(anchor, anchor +
-                      f"        # traitlets only fires on change, so {marker}\n"
-                      "        self.steering_motor.throttle = self.steering_offset\n"
-                      "        self.throttle_motor.throttle = 0.0\n")
+    else:
+        anchor = "        self.throttle_motor = self.kit.continuous_servo[self.throttle_channel]\n"
+        assert src.count(anchor) == 1, "unexpected nvidia_racecar.py layout"
+        src = src.replace(anchor, anchor +
+                          f"        # traitlets only fires on change, so {marker}\n"
+                          "        self.steering_motor.throttle = self.steering_offset\n"
+                          "        self.throttle_motor.throttle = 0.0\n")
+        print("nvidia_racecar.py: patched")
+    # Every car we built (car #1, ece381-16, ece381-41, rc4, rc5, rc6) steers the other way than the original
+    # JetRacer: +0.65 makes positive steering turn right, as the app and the lane model expect (A = left, D = right).
+    old_gain = "steering_gain = traitlets.Float(default_value=-0.65)"
+    if old_gain in src:
+        src = src.replace(old_gain, "steering_gain = traitlets.Float(default_value=0.65)  # our cars: the servo turns the other way")
+        print("nvidia_racecar.py: steering_gain +0.65")
     path.write_text(src)
-    print("nvidia_racecar.py: patched")
 
 
 patch_racecar()
