@@ -1,0 +1,47 @@
+JetRacer Simulator - instructions
+=================================
+
+START
+  1. In a terminal in this folder, run:  ./start-jetracer-simulator.sh
+  2. Your browser opens the simulator (the first start takes about 30 seconds).
+     If it doesn't, open http://localhost:8765 in your browser.
+  3. Keep the terminal open while you work. Close it to quit.
+
+USE IT (the tabs at the top, in order)
+  1 Drive       Drive the car with W A S D or the arrow keys.
+  2 Collect     Click the camera picture where the car should go:
+                the middle of the lane, about 1 m ahead.
+                Collect about 200 images. Press R for a random spot and
+                F for a recovery spot (car off-centre or at an angle).
+  3 Train       Click "Train model". The model saves automatically.
+                To do better, pick another network (ResNet-18 to 152) and
+                open "Hyperparameters" (learning rate, optimizer, batch size,
+                augmentation, ...). "Training runs" lists every run you made.
+  4 Self-Drive  Click Start (or press Space) and watch your model drive.
+                Raise the speed and tune the sliders for the fastest lap.
+  5 Obstacles   Obstacles appear on the track. Take pictures (the boxes are
+                drawn for you), train a detector, then teach the car where
+                to drive around obstacles by clicking, and let your lane
+                model, detector and avoidance drive together.
+
+  Press ? in the simulator to see all keyboard shortcuts.
+  It opens on the IROS 2026 race track. Easier practice tracks
+  (Rectangle, Oval, L-shape) are in the track menu.
+
+YOUR WORK
+  Saved in the "notebooks" folder:
+    road_following_A, road_following_B   your images
+    road_following_model.pth             your trained model
+  Back these up or hand them in.
+
+OTHER FILES
+  ./check-my-laptop.sh   Run this if something does not work.
+  ./open-notebooks.sh    The same steps as Python code, like on the
+                         real JetRacer (needs an NVIDIA GPU).
+
+PROBLEMS
+  - Needs Ubuntu 22.04 or newer (or another Linux from 2022 or later).
+  - GPU not found: install the NVIDIA driver (Software & Updates > Additional Drivers).
+  - Slow or jerky: plug in the charger and close games.
+  - Anything else: take a screenshot of the terminal and send it to
+    your instructor.

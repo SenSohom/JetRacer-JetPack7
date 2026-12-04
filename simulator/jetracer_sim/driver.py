@@ -1,0 +1,218 @@
+"""Self-driving loop with recovery: the same logic as the car's road_following drive cell, as a class.
+
+Steering follows the model's x prediction (smoothed, with a dead zone and a limit). Problems trigger
+recovery instead of stopping: a stalled camera -> wait at neutral and resume; stuck on a wall ->
+brake, neutral, reverse while steering the nose back toward the path, then carry on.
+"""
+from __future__ import annotations
+
+import collections
+import threading
+import time
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from .dataset import predict
+
+
+@dataclass
+class DriveSettings:
+    steering_gain: float = 1.0
+    steering_bias: float = 0.0
+    smoothing: float = 0.5
+    deadzone: float = 0.05
+    max_steer: float = 1.0
+    throttle: float = 0.25
+    corner_slowdown: float = 0.0   # 0..1: throttle x (1 - corner_slowdown x |steering|)
+    reverse_throttle: float = -0.35
+    stuck_seconds: float = 2.5
+    stuck_motion: float = 0.8      # image change over half a second (still ~0.2, moving >= 1.4)
+    motion_window: float = 0.5
+    reverse_seconds: float = 1.0
+    max_recoveries: int = 6
+    progress_seconds: float = 3.0
+    frozen_seconds: float = 0.4
+    camera_dead_seconds: float = 5.0
+    i2c_retries: int = 40
+    run_seconds: float = 600.0
+
+
+class AutoDriver:
+    def __init__(self, car, camera, model, settings: DriveSettings | None = None):
+        self.car, self.camera, self.model = car, camera, model
+        self.settings = settings or DriveSettings()
+        self.running = False
+        self.reason = ""
+        self.state = dict(x=0.0, y=0.0, steer=0.0, motion=0.0, mode="stopped", recoveries=0, infer_ms=0.0, fps=0.0)
+        self.last_image = None
+        self._i2c_errors = 0
+        self._thread = None
+        self._latest = {"image": None, "extra": None, "count": 0, "time": time.time()}
+        self._grabbing = False
+
+    # --- hardware writes (directly to the channels; tolerate I2C glitches like the car code)
+    def _write(self, motor, value):
+        try:
+            motor.throttle = max(-1.0, min(1.0, value))
+            self._i2c_errors = 0
+        except OSError:
+            self._i2c_errors += 1
+
+    def _steer(self, s):
+        self._write(self.car.steering_motor, s * self.car.steering_gain + self.car.steering_offset)
+
+    def _throttle(self, t):
+        self._write(self.car.throttle_motor, t * self.car.throttle_gain)
+
+    def _grab(self):
+        while self._grabbing:
+            try:
+                frame = self.camera.read()
+            except Exception:
+                time.sleep(0.05)
+                continue
+            image, extra = frame if isinstance(frame, tuple) else (frame, None)  # (main image, more views)
+            self._latest.update(image=image, extra=extra, time=time.time(), count=self._latest["count"] + 1)
+
+    def start(self):
+        if self.running:
+            return
+        self.running = True
+        self.reason = ""
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self, reason="stopped"):
+        self.reason = self.reason or reason
+        self.running = False
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout=2.0)
+
+    def _back_up(self, direction):
+        cfg = self.settings
+        self.state["mode"] = "recovering: backing up"
+        self._steer(-direction * cfg.max_steer)  # reversing swings the nose the other way
+        for t, secs in ((cfg.reverse_throttle, 0.15), (0.0, 0.15), (cfg.reverse_throttle, cfg.reverse_seconds), (0.0, 0.3)):
+            self._throttle(t)
+            time.sleep(secs)
+        self._steer(0.0)
+
+    def _lane_steer(self, image, steer):
+        """The road-following model's point (x, y) and the smoothed steering toward it."""
+        cfg = self.settings
+        t_infer = time.perf_counter()
+        x, y = predict(self.model, image)
+        ms = 1000 * (time.perf_counter() - t_infer)
+        self.state["infer_ms"] = ms if not self.state["infer_ms"] else 0.9 * self.state["infer_ms"] + 0.1 * ms
+        target = 0.0 if abs(x) < cfg.deadzone else x * cfg.steering_gain
+        target = max(-cfg.max_steer, min(cfg.max_steer, target + cfg.steering_bias))
+        return x, y, cfg.smoothing * steer + (1 - cfg.smoothing) * target
+
+    def _control(self, image, extra, steer, now):
+        """One frame: (steering, throttle, model x, model y). Subclasses add more (e.g. obstacle avoidance)."""
+        cfg = self.settings
+        x, y, steer = self._lane_steer(image, steer)
+        return steer, cfg.throttle * (1 - cfg.corner_slowdown * min(1.0, abs(steer))), x, y
+
+    def _run(self):
+        cfg = self.settings
+        self._grabbing = True
+        grab = threading.Thread(target=self._grab, daemon=True)
+        grab.start()
+        steer, motion, seen = 0.0, 10.0, 0
+        history = collections.deque()
+        t0 = time.time()
+        slow_since = free_since = None
+        recoveries = 0
+        waiting = False
+        try:
+            self._steer(0.0)
+            self._throttle(cfg.throttle)
+            throttle_sent = cfg.throttle
+            self.state["mode"] = "driving"
+            while self.running:
+                now = time.time()
+                if now - t0 > cfg.run_seconds:
+                    self.reason = f"time limit {cfg.run_seconds:.0f} s"
+                    break
+                if self._i2c_errors > cfg.i2c_retries:
+                    self.reason = "servo driver not responding (I2C)"
+                    break
+                if self._latest["count"] == seen:  # camera health
+                    age = now - self._latest["time"]
+                    if age > cfg.camera_dead_seconds:
+                        self.reason = "camera stopped delivering frames"
+                        break
+                    if age > cfg.frozen_seconds and not waiting:
+                        waiting = True
+                        self.state["mode"] = "camera stalled: waiting"
+                        self._throttle(0.0)
+                    time.sleep(0.003)
+                    continue
+                if waiting:
+                    waiting, slow_since, free_since = False, None, None
+                    self.state["mode"] = "driving"
+                    self._throttle(cfg.throttle)
+                    throttle_sent = cfg.throttle
+                latest = self._latest.copy()  # image and extra views of the same frame
+                seen = latest["count"]
+                image = latest["image"]
+
+                loop_dt = now - getattr(self, "_last_loop", now)
+                self._last_loop = now
+                if loop_dt > 0:
+                    self.state["fps"] = 1 / loop_dt if not self.state["fps"] else 0.9 * self.state["fps"] + 0.1 / loop_dt
+                steer, wanted, x, y = self._control(image, latest.get("extra"), steer, now)
+                self._steer(steer)
+                if abs(throttle_sent - wanted) > 0.004:  # slider moved, or slowing for a corner
+                    self._throttle(wanted)
+                    throttle_sent = wanted
+
+                # moving? compare with the view half a second ago: sensor noise doesn't add up, motion does
+                small = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (56, 56),
+                                   interpolation=cv2.INTER_AREA).astype(np.float32)
+                history.append((now, small))
+                while len(history) > 2 and history[1][0] <= now - cfg.motion_window:
+                    history.popleft()
+                if now - history[0][0] >= cfg.motion_window:
+                    motion = float(np.abs(small - history[0][1]).mean())
+                if motion < cfg.stuck_motion and now - t0 > 2.0:
+                    slow_since = slow_since or now
+                    free_since = None
+                else:
+                    slow_since = None
+                    free_since = free_since or now
+                    if now - free_since > cfg.progress_seconds:
+                        recoveries = 0
+                self.state.update(x=x, y=y, steer=steer, motion=motion, recoveries=recoveries)
+                self.last_image = image
+
+                if slow_since and now - slow_since > cfg.stuck_seconds:
+                    recoveries += 1
+                    self.state["recoveries"] = recoveries
+                    if recoveries > cfg.max_recoveries:
+                        self.reason = f"still stuck after {cfg.max_recoveries} back-ups"
+                        break
+                    direction = np.sign(x) if abs(x) > 0.1 else (np.sign(steer) or 1.0)
+                    self._back_up(direction)
+                    steer, motion, slow_since, free_since = 0.0, 10.0, None, None
+                    history.clear()
+                    self._throttle(cfg.throttle)
+                    throttle_sent = cfg.throttle
+                    self.state["mode"] = "driving"
+        except Exception as ex:
+            self.reason = f"error: {ex}"
+        finally:
+            self._grabbing = False
+            for _ in range(20):
+                try:
+                    self.car.throttle_motor.throttle = 0.0
+                    self.car.steering_motor.throttle = self.car.steering_offset
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            self.running = False
+            self.reason = self.reason or "stopped"
+            self.state["mode"] = "stopped"
