@@ -37,20 +37,20 @@ The original [**NVIDIA-AI-IOT/jetracer**](https://github.com/NVIDIA-AI-IOT/jetra
 | Area | Status | Notes |
 |---|:---:|---|
 | Steering and throttle from the Jetson | ✅ | PCA9685 ch0 → steering servo, ch1 → ESC |
-| CSI camera (IMX219) | ✅ | 60 FPS through JetCam |
+| Camera | ✅ | IMX219 at 60 FPS (ece381-41, car #1); some cars have a Logitech USB webcam instead (ece381-16, 30 FPS) |
 | PyTorch on the GPU | ✅ | ResNet-18 FP16 at **104 FPS** |
 | Camera → model → steering loop | ✅ | **61 Hz** |
-| Jupyter notebooks (JetPack 7 patched) | ✅ | Data collection, training, driving |
+| JetRacer app for students ([`car-app/`](car-app/)) | ✅ | Drive, collect, train, self-drive, obstacles; replaces the Jupyter notebooks. Tested on ece381-16, ece381-41 and rc4–rc6 |
 | RC override (Pololu multiplexer) | ⚠️ | Bypassed on car #1, see [3.3](#33-rc-receiver-and-multiplexer-optional-bypassed-on-car-1) |
 | Battery power for the Jetson | ⏳ | Not yet tested |
-| Wireless SSH/Jupyter | ⏳ | Not yet set up, see [section 10](#10-wireless-access) |
+| Wireless | ✅ | SSH over Wi-Fi (or the USB-C cable); the app goes through an SSH tunnel, see [section 10](#10-wireless-access) |
 
 ## 🧭 Setup roadmap
 
 ```mermaid
 flowchart LR
     S1["① Wiring"] --> S2["② USB SSH"] --> S3["③ Manual control"] --> S4["④ Camera"]
-    S4 --> S5["⑤ CUDA + PyTorch"] --> S6["⑥ Jupyter"] --> S7["⑦ Train"] --> S8["⑧ Drive"]
+    S4 --> S5["⑤ CUDA + PyTorch"] --> S6["⑥ JetRacer app"] --> S7["⑦ Train"] --> S8["⑧ Drive"]
 ```
 
 ## 📁 Repository contents
@@ -60,7 +60,8 @@ flowchart LR
 | [`README.md`](README.md) | This guide |
 | [`scripts/jetracer_jp7_patch.py`](scripts/jetracer_jp7_patch.py) | Patches a fresh clone of the original jetracer repo for JetPack 7 (safe to run more than once) |
 | [`scripts/manual_control_test.py`](scripts/manual_control_test.py) | Steering and throttle tests on PCA9685 channels 0 and 1 |
-| [`Tamiya-ESC02S/`](Tamiya-ESC02S/README.md) | **JetPack 6.2 cars** with a USB webcam and a Tamiya TBLE-02S ESC: setup script, webcam patch, ESC calibration (staff) |
+| [`car-app/`](car-app/README.md) | **The JetRacer app** students use on every car (the simulator's app on the real car), with its install script |
+| [`Tamiya-ESC02S/`](Tamiya-ESC02S/README.md) | **RC cars rc4–rc6 (JetPack 6.2)** with a Tamiya TBLE-02S ESC: setup script, ESC calibration (staff) |
 
 ## Contents
 
@@ -273,6 +274,7 @@ python3 ~/JetRacer-JetPack7/scripts/jetracer_jp7_patch.py ~/jetracer
 
 ```
 nvidia_racecar.py: patched
+nvidia_racecar.py: steering_gain +0.65
 road_following.ipynb: 6 cells changed
 road_following_live.ipynb: 3 cells changed
 interactive_regression.ipynb: 4 cells changed
@@ -320,20 +322,21 @@ car.throttle = 0.0         # stop
 
 ### 5.6 Values measured on car #1
 
-Defaults: `steering_gain = -0.65` · `steering_offset = 0` · `throttle_gain = 0.8` · 50 Hz
+Values after the patch: `steering_gain = +0.65` (original JetRacer: −0.65; every car we built steers the other way) · `steering_offset = 0` · `throttle_gain = 0.8` · 50 Hz
 
 | Command | Channel | Pulse | |
 |---|:---:|:---:|---|
-| `steering = -1.0` | ch0 | 1987 µs | ⬅️ left (JetRacer convention) |
+| `steering = -1.0` | ch0 | 1011 µs | ⬅️ left |
 | `steering = 0.0` | ch0 | 1499 µs | ⬆️ centre |
-| `steering = +1.0` | ch0 | 1011 µs | ➡️ right |
+| `steering = +1.0` | ch0 | 1987 µs | ➡️ right |
 | `throttle = 0.0` | ch1 | 1499 µs | ⏸️ neutral |
 | `throttle = 0.2` | ch1 | 1615 µs | |
 | `throttle = 0.3` | ch1 | 1679 µs | 🛞 wheels spin |
 
 > [!NOTE]
 > Check the directions on each car:
-> - **Steering reversed:** flip the sign of `car.steering_gain`.
+> - **Steering reversed** (`steering = -0.5` turns right, or A turns right in the app): flip the sign of
+>   `steering_gain` in `~/jetracer/jetracer/nvidia_racecar.py`.
 > - **Wheels not straight at centre:** adjust `car.steering_offset`.
 > - **Throttle reversed:** flip the sign of `car.throttle_gain`.
 
@@ -439,6 +442,27 @@ Car #1: camera 60 FPS. The full loop (camera → model → steering value) ran a
 
 ## 8. Jupyter Lab and the notebooks
 
+> [!IMPORTANT]
+> **Students now use the JetRacer app ([8.0](#80-jetracer-app-what-students-use)), not Jupyter.** Sections 8.1–9 describe the
+> original notebooks and are kept for reference; `car-app/install.sh --remove-jupyter` removes the Jupyter service.
+
+### 8.0 JetRacer app (what students use)
+
+The JetRacer Simulator's app on the real car: the same tabs, buttons and keys (Drive, Collect, Train, Self‑Drive,
+Obstacles). After [7.2](#72-pytorch), on the Jetson as the car's user:
+
+```bash
+cd ~/JetRacer-JetPack7 && git pull
+bash car-app/install.sh --remove-jupyter        # jetracer-car command, pretrained weights, checks; removes Jupyter
+sudo hostnamectl set-hostname ece381-NN          # students reach the car as ece381-NN.local
+```
+
+Also set the `127.0.1.1` line in `/etc/hosts` to the new name. Then test it like a student, with the wheels off the
+ground: on a laptop `ssh -L 8765:localhost:8765 ece381-NN@ece381-NN.local`, run `jetracer-car`, switch the ESC on,
+open http://localhost:8765. Check W (forward), **A (left), D (right)**, then a short Collect → Train → Self‑Drive,
+and delete that test data. The app finds the IMX219 or a USB webcam by itself. Details: [`car-app/`](car-app/README.md);
+student instructions: [ECE381-Lab-Manual / Roboracer-Car](https://github.com/SenSohom/ECE381-Lab-Manual/tree/main/Roboracer-Car).
+
 ### 8.1 Run Jupyter as a service (starts at boot)
 
 <details>
@@ -532,16 +556,20 @@ Run the cells top to bottom.
 
 ## 10. Wireless access
 
-> [!NOTE]
-> *Not yet set up on car #1.* These are the options.
+Students connect with the USB-C cable or over Wi-Fi; the steps are the same, because the app goes through an SSH
+tunnel (`ssh -L 8765:localhost:8765 <user>@<car>.local`). Put a car on a Wi-Fi network once, over the cable:
 
-| Option | How | Notes |
-|---|---|---|
-| 📡 **Jetson as hotspot** | `sudo nmcli device wifi hotspot ifname wlP1p1s0 ssid JetRacer-1 password <8+ chars>` → laptop joins `JetRacer-1` → Jetson is at `10.42.0.1` | Works anywhere; Jetson has no internet while in this mode |
-| 📱 **Phone hotspot** | Both the Jetson and the laptop join the phone; find the Jetson's IP with `hostname -I` | Internet still works; IP can change |
-| 🏫 Campus Wi-Fi | — | ❌ Usually blocks laptop-to-Jetson connections |
+```bash
+sudo nmcli device wifi connect "NETWORK-NAME" password "WIFI-PASSWORD"
+hostname -I          # the first address is the car's Wi-Fi address (fallback if <car>.local doesn't resolve)
+```
 
-Then use `ssh <user>@<ip>` and `http://<ip>:8888` instead of `192.168.55.1`.
+| Network | Notes |
+|---|---|
+| 📶 A lab router (e.g. `UNICS_5G`) | Works; cars and laptops reach each other |
+| 📱 **Phone hotspot** | Both the Jetson and the laptop join the phone; the address can change |
+| 📡 **Jetson as hotspot** | `sudo nmcli device wifi hotspot ifname wlP1p1s0 ssid JetRacer-1 password <8+ chars>`, laptop joins it, Jetson at `10.42.0.1`; no internet on the Jetson meanwhile |
+| 🏫 Campus Wi-Fi (NJITsecure, eduroam) | ❌ Usually blocks laptop-to-Jetson connections |
 
 Wi-Fi **power saving** made the connection drop on car #1. To turn it off permanently:
 
@@ -612,13 +640,14 @@ sudo systemctl restart NetworkManager
 - [ ] [5.2](#52-python-environment) venv `~/jr` + pinned Blinka/ServoKit
 - [ ] [5.3](#53-install-and-patch-the-jetracer-code) clone jetracer, `pip install -e`, run `jetracer_jp7_patch.py`
 - [ ] `i2cdetect -y -r 7` shows `40`
-- [ ] `manual_control_test.py steering` and `throttle` (wheels up); check directions
-- [ ] [6.1](#61-enable-the-imx219-on-cam0) `config-by-hardware.py -n 2="Camera IMX219-A"`, reboot, `/dev/video0` present
+- [ ] `manual_control_test.py steering` and `throttle` (wheels up); check directions (`steering_gain` +0.65 after the patch)
+- [ ] [6.1](#61-enable-the-imx219-on-cam0) `config-by-hardware.py -n 2="Camera IMX219-A"`, reboot, `/dev/video0` present (USB webcam cars: just plug it in)
 - [ ] [7.1](#71-jetpack-libraries-and-opencv-about-94-gb-download) `apt install nvidia-jetpack python3-opencv v4l-utils`
 - [ ] [7.2](#72-pytorch) PyTorch cu132, GPU check passes
-- [ ] [7.3](#73-jetcam-jupyter-click-events) jetcam + jupyterlab + ipywidgets + ipyevents; camera check passes
-- [ ] [8.1](#81-run-jupyter-as-a-service-starts-at-boot) Jupyter service; `http://192.168.55.1:8888` opens (password `jetson`)
-- [ ] [9](#9-training-example-a-simple-right-turn) collect data, train, drive
+- [ ] [8.0](#80-jetracer-app-what-students-use) `bash car-app/install.sh --remove-jupyter`: camera and servo driver found
+- [ ] Hostname `ece381-NN` (and `/etc/hosts`); `ece381-NN.local` resolves from a laptop
+- [ ] App test like a student (wheels up): W forward, **A left, D right**, short Collect → Train → Self‑Drive
+- [ ] Test data deleted (`~/jetracer/notebooks` holds only `car_app_settings.json`)
 
 ## 13. References and credits
 
