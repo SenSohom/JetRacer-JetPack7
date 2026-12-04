@@ -33,6 +33,7 @@ http://localhost:8765, then drive with W A S D.
 | Network | ResNet‑18 to ‑152 | ResNet‑18 only (fastest on the Jetson); all hyperparameters as in the simulator |
 | Lap times | automatic | press **L** as the car crosses the line |
 | Self-drive back-up when stuck | fixed reverse speed and time | **Reverse speed** and **Reverse time** sliders in Self‑Drive (defaults 0.11 and 0.6 s; also used by Obstacles → Drive) |
+| Slowing down (corners, obstacles) | any amount: a moving simulated car keeps rolling | never below **Slowest speed** in Self‑Drive (default 0.12): below it the real motor stalls and the car stops mid-turn |
 | Obstacles | cones, boxes, barrels; boxes drawn by the simulator | **boxes only**; students drag the boxes on each picture (a trained detector pre-draws them) |
 | Obstacles step 1 | Course (obstacle layout) | **Setup**: camera tilt, so distances on the floor are right (a box 1 m ahead) |
 | Detector | Faster R‑CNN or SSDlite | Faster R‑CNN MobileNetV3‑320 (60 ms per frame on the Orin Nano; SSDlite is 145 ms there) |

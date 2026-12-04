@@ -27,6 +27,7 @@ class DriveSettings:
     max_steer: float = 1.0
     throttle: float = 0.25
     corner_slowdown: float = 0.0   # 0..1: throttle x (1 - corner_slowdown x |steering|)
+    min_speed: float = 0.12        # slowing down (corners, obstacles) never goes below this: below it the motor stalls
     reverse_speed: float = 0.11    # back-up speed (sent as a negative throttle)
     stuck_seconds: float = 2.5
     stuck_motion: float = 0.8      # image change over half a second (still ~0.2, moving >= 1.4)
@@ -169,6 +170,7 @@ class AutoDriver:
                 if loop_dt > 0:
                     self.state["fps"] = 1 / loop_dt if not self.state["fps"] else 0.9 * self.state["fps"] + 0.1 / loop_dt
                 steer, wanted, x, y = self._control(image, latest.get("extra"), steer, now)
+                wanted = max(wanted, min(cfg.throttle, cfg.min_speed))  # a real motor stalls below its minimum
                 self._steer(steer)
                 if abs(throttle_sent - wanted) > 0.004:  # slider moved, or slowing for a corner
                     self._throttle(wanted)
