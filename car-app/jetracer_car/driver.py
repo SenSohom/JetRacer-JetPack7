@@ -54,6 +54,7 @@ class AutoDriver:
         self._thread = None
         self._latest = {"image": None, "extra": None, "count": 0, "time": time.time()}
         self._grabbing = False
+        self.recorder = None  # a Recorder (jetracer-car --record): every frame and decision, for staff
 
     # --- hardware writes (directly to the channels; tolerate I2C glitches like the car code)
     def _write(self, motor, value):
@@ -97,6 +98,8 @@ class AutoDriver:
     def _back_up(self, direction):
         cfg = self.settings
         self.state["mode"] = "recovering: backing up"
+        if self.recorder:
+            self.recorder.event("back-up", steer=-direction * cfg.max_steer, throttle=-abs(cfg.reverse_speed))
         self._steer(-direction * cfg.max_steer)  # reversing swings the nose the other way
         rev = -abs(cfg.reverse_speed)  # the ESC reverses only after brake -> neutral -> reverse
         for t, secs in ((rev, 0.15), (0.0, 0.15), (rev, cfg.reverse_seconds), (0.0, 0.3)):
@@ -153,6 +156,8 @@ class AutoDriver:
                     if age > cfg.frozen_seconds and not waiting:
                         waiting = True
                         self.state["mode"] = "camera stalled: waiting"
+                        if self.recorder:
+                            self.recorder.event("camera stalled")
                         self._throttle(0.0)
                     time.sleep(0.003)
                     continue
@@ -194,6 +199,10 @@ class AutoDriver:
                         recoveries = 0
                 self.state.update(x=x, y=y, steer=steer, motion=motion, recoveries=recoveries)
                 self.last_image = image
+                if self.recorder:
+                    self.recorder.frame(image, x=float(x), y=float(y), steer=float(steer), throttle=float(throttle_sent),
+                                        motion=motion, mode=self.state["mode"], phase=self.state.get("phase", ""),
+                                        recoveries=recoveries)
 
                 if slow_since and now - slow_since > cfg.stuck_seconds:
                     recoveries += 1
@@ -222,3 +231,6 @@ class AutoDriver:
             self.running = False
             self.reason = self.reason or "stopped"
             self.state["mode"] = "stopped"
+            if self.recorder:
+                self.recorder.event(f"stopped: {self.reason}")
+                self.recorder.close()

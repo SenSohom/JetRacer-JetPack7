@@ -31,6 +31,7 @@ from ..avoidance import (AvoidDataset, AvoidModel, AvoidSettings, AvoidTrainer, 
 from ..dataset import NETWORKS, Dataset, Trainer, TrainSettings, detect_network, load_model, predict
 from ..detection import ARCHS, DET_H, DET_W, DetDataset, Detector, DetTrainer, DetTrainSettings
 from ..driver import AutoDriver, DriveSettings
+from ..recorder import Recorder
 from ..geometry import FRONT, MAX_STEER_ANGLE, WHEELBASE, CameraGeometry
 from ..hardware import CAPTURE_H, CAPTURE_W, MAIN, Camera, Car, DriveCamera, det_view, main_view
 
@@ -662,7 +663,18 @@ class CarApp:
             self.last_seen = time.time()
             self._drive_run = (self._model_meta() or {}).get("run")
             self.driver = AutoDriver(self.car.racecar, DriveCamera(self.camera), model, self.settings)
+            self._record(self.driver, "selfdrive")
             self.driver.start()
+
+    record_dir = None  # jetracer-car --record: save every self-drive run there (staff)
+
+    def _record(self, driver, kind):
+        if self.record_dir is None:
+            return
+        folder = pathlib.Path(self.record_dir) / time.strftime(f"{self.name}-%Y%m%d-%H%M%S-{kind}")
+        driver.recorder = Recorder(folder)
+        (folder / "settings.json").write_text(json.dumps(asdict(driver.settings), indent=1))
+        print(f"recording this run to {folder}", flush=True)
 
     def lap(self):
         if not self._driving():
@@ -856,6 +868,7 @@ class CarApp:
             cfg = DriveSettings(**asdict(self.settings))
             cfg.throttle = self.obs_throttle
             self.driver = ObstacleDriver(self.car.racecar, DriveCamera(self.camera, dual=True), model, cfg, detector, avoider)
+            self._record(self.driver, "obstacles")
             self.driver.start()
 
     def obstacles_settings(self, body):
@@ -1060,7 +1073,7 @@ def _is_own_app(port) -> bool:
         return False
 
 
-def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=None):
+def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=None, record_dir=None):
     import signal
     from ..hardware import car_name
     try:
@@ -1074,6 +1087,7 @@ def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=No
     camera = camera or Camera()
     car = car or Car()
     app = CarApp(workspace, camera, car, name or car_name())
+    app.record_dir = record_dir
     Handler.app = app
     server.daemon_threads = True
 
@@ -1089,6 +1103,8 @@ def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=No
     print(f"  camera:  {camera.label}" + (f"   ({camera.error})" if camera.error else ""))
     print(f"  GPU:     {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (CPU only)'}")
     print(f"  files:   {app.workspace}")
+    if record_dir:
+        print(f"  record:  every self-drive run to {record_dir}")
     where = "localhost" if host in ("127.0.0.1", "localhost") else host
     print(f"\nJetRacer app running at http://{where}:{port}\nKeep this terminal open. Ctrl+C stops the app (and the car).",
           flush=True)

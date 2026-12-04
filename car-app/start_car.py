@@ -20,6 +20,8 @@ def main():
                     help="address to listen on; the default (this car only) works with an SSH tunnel")
     ap.add_argument("--sim", metavar="SIM_FOLDER", help="testing without a car: use the simulator in this folder")
     ap.add_argument("--track", default="iros2026", help="with --sim: the simulator's track")
+    ap.add_argument("--record", nargs="?", const="~/jetracer/recordings", metavar="FOLDER",
+                    help="staff: save every self-drive run (frames and decisions) to FOLDER (default ~/jetracer/recordings)")
     args = ap.parse_args()
     from jetracer_car.app.server import serve
     camera = car = name = None
@@ -38,7 +40,8 @@ def main():
         car = Car(racecar=SimRacecar(world=world))
         name = "sim-car"
     try:
-        serve(pathlib.Path(args.workspace).expanduser(), port=args.port, host=args.host, camera=camera, car=car, name=name)
+        serve(pathlib.Path(args.workspace).expanduser(), port=args.port, host=args.host, camera=camera, car=car, name=name,
+              record_dir=pathlib.Path(args.record).expanduser() if args.record else None)
     except OSError as ex:
         print(f"\nThe JetRacer app could not start: {ex}\n")
         sys.exit(1)
