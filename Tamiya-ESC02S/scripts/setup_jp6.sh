@@ -1,5 +1,6 @@
 #!/bin/bash
-# JetRacer software setup for the JetPack 6.2 cars (Logitech USB webcam + Tamiya TBLE-02S ESC).
+# JetRacer software setup for the JetPack 6.2 RC cars (rc4, rc5, rc6): Tamiya TBLE-02S ESC, and a Logitech USB
+# webcam (rc5, rc6) or the IMX219 ribbon camera (rc4). Students use the JetRacer app (car-app/), not Jupyter.
 #
 #   git clone https://github.com/SenSohom/JetRacer-JetPack7 ~/JetRacer-JetPack7
 #   bash ~/JetRacer-JetPack7/Tamiya-ESC02S/scripts/setup_jp6.sh
@@ -7,7 +8,7 @@
 # Run it as the car's normal user (not with sudo). It asks for the sudo password once.
 # It stops straight away on a JetPack 7 Jetson: use the main guide there.
 # Safe to run again: finished steps are skipped or repeated harmlessly.
-# It does NOT move the car. Drive tests and the ESC calibration come afterwards (see README).
+# It does NOT move the car. The ESC calibration (staff) and the drive tests come afterwards (see README).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,13 +30,13 @@ case "$release" in
 esac
 if [ "$(id -u)" = 0 ]; then echo "Run this as the car's user, not with sudo."; exit 1; fi
 
-step "1/8  System packages and JetPack libraries (about 2.4 GB download)"
+step "1/7  System packages and JetPack libraries (about 2.4 GB download)"
 $SUDO DEBIAN_FRONTEND=noninteractive apt-get update
 $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y python3-pip python3-venv python3-dev git i2c-tools v4l-utils
 $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-jetpack
 $SUDO usermod -aG i2c,gpio,video "$USER"
 
-step "2/8  cuDSS $CUDSS (NVIDIA's JetPack 6 PyTorch builds need libcudss.so.0)"
+step "2/7  cuDSS $CUDSS (NVIDIA's JetPack 6 PyTorch builds need libcudss.so.0)"
 if ldconfig -p | grep -q 'libcudss.so.0 '; then
   echo "already installed"
 else
@@ -50,7 +51,7 @@ else
   rm -rf "$tmp"
 fi
 
-step "3/8  Python environment ~/jr"
+step "3/7  Python environment ~/jr"
 echo "numpy<2" > ~/jr-constraints.txt       # NVIDIA's OpenCV 4.8 is built against numpy 1.x
 export PIP_CONSTRAINT=~/jr-constraints.txt PIP_DEFAULT_TIMEOUT=120
 [ -d ~/jr ] || python3 -m venv --system-site-packages ~/jr
@@ -60,51 +61,29 @@ pip install --upgrade pip
 pip install "setuptools>=64" wheel "packaging>=24.2"
 pip install adafruit-blinka==9.2.0 adafruit-circuitpython-servokit==1.3.24 traitlets
 
-step "4/8  JetRacer code, JetPack patch and USB webcam patch"
+step "4/7  JetRacer code, JetPack patch and steering direction"
 [ -d ~/jetracer ] || git clone https://github.com/NVIDIA-AI-IOT/jetracer ~/jetracer
 pip install --no-build-isolation -e ~/jetracer
 python3 "$REPO/scripts/jetracer_jp7_patch.py" ~/jetracer
-python3 "$HERE/usb_camera_patch.py" ~/jetracer
+# The RC cars' steering servo turns the other way than the original JetRacer's (rc4, rc5 and rc6 all did):
+# positive steering must turn right, as the app and the lane model expect. Check A = left / D = right in the app.
+sed -i 's/steering_gain = traitlets.Float(default_value=-0.65)/steering_gain = traitlets.Float(default_value=0.65)  # RC cars: the servo turns the other way/' \
+  ~/jetracer/jetracer/nvidia_racecar.py
+grep -o "steering_gain = traitlets.Float(default_value=[-0-9.]*)" ~/jetracer/jetracer/nvidia_racecar.py
 
-step "5/8  PyTorch $TORCH for JetPack 6 (CUDA 12.6)"
+step "5/7  PyTorch $TORCH for JetPack 6 (CUDA 12.6)"
 pip install "torch==$TORCH" "torchvision==$TORCHVISION" --index-url "$TORCH_INDEX"
 
-step "6/8  JetCam, Jupyter Lab, click events"
-[ -d ~/jetcam ] || git clone https://github.com/NVIDIA-AI-IOT/jetcam ~/jetcam
-pip install --no-build-isolation -e ~/jetcam
-pip install jupyterlab ipywidgets ipyevents
+step "6/7  JetRacer app (jetracer-car) instead of Jupyter"
+if systemctl list-unit-files jetracer-jupyter.service 2>/dev/null | grep -q jetracer-jupyter; then
+  $SUDO systemctl disable --now jetracer-jupyter.service   # from an older version of this script
+  $SUDO rm -f /etc/systemd/system/jetracer-jupyter.service
+  $SUDO systemctl daemon-reload
+  echo "old Jupyter Lab service removed"
+fi
+bash "$REPO/car-app/install.sh"      # jetracer-command, pretrained weights, camera and servo-driver checks
 
-step "7/8  Jupyter Lab service on port 8888 (password: jetson)"
-mkdir -p ~/.jupyter
-HASH=$(python3 -c "from jupyter_server.auth import passwd; print(passwd('jetson'))")
-cat > ~/.jupyter/jupyter_server_config.py <<EOF
-c.ServerApp.ip = "0.0.0.0"
-c.ServerApp.port = 8888
-c.ServerApp.open_browser = False
-c.ServerApp.root_dir = "$HOME"
-c.PasswordIdentityProvider.hashed_password = "$HASH"
-EOF
-cat > /tmp/jetracer-jupyter.service <<EOF
-[Unit]
-Description=JetRacer Jupyter Lab
-After=network.target
-
-[Service]
-User=$USER
-WorkingDirectory=$HOME
-Environment=PATH=$HOME/jr/bin:/usr/local/cuda/bin:/usr/bin:/bin:/usr/sbin
-ExecStart=$HOME/jr/bin/jupyter lab
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-EOF
-$SUDO cp /tmp/jetracer-jupyter.service /etc/systemd/system/
-$SUDO systemctl daemon-reload
-$SUDO systemctl enable jetracer-jupyter
-$SUDO systemctl restart jetracer-jupyter
-
-step "8/8  Checks (nothing moves)"
+step "7/7  GPU check (nothing moves)"
 python - <<'EOF'
 import time, torch, torchvision
 print("PyTorch", torch.__version__, "CUDA", torch.cuda.is_available(), torch.cuda.get_device_name(0))
@@ -117,23 +96,7 @@ with torch.no_grad():
 print(f"GPU check: {100 / (time.time() - t0):.0f} FPS (rc5: 105), finite: {bool(torch.isfinite(out).all())}")
 EOF
 python -c "from adafruit_platformdetect import Detector; print('Board:', Detector().board.id)" 2>&1 | grep Board || true
-/usr/sbin/i2cdetect -y -r 7 | grep -E '^(40|70):' || echo "Servo driver: NOT FOUND on I2C bus 7 (check wiring)"
-python - <<'EOF' 2>&1 | grep -v -E 'WARN|GStreamer warning' || true
-import time
-from jetcam.usb_camera import USBCamera
-try:
-    camera = USBCamera(width=224, height=224, capture_width=640, capture_height=360, capture_fps=30, capture_device=0)
-except Exception as e:
-    print("Webcam: NOT WORKING:", e, "(plugged in? another notebook using it?)")
-else:
-    t0, n = time.time(), 0
-    while time.time() - t0 < 3:
-        camera.read(); n += 1
-    print(f"Webcam: {camera.read().shape} at {n / (time.time() - t0):.0f} FPS (rc5: 30)")
-    camera.cap.release()
-EOF
-echo "Jupyter: $(systemctl is-active jetracer-jupyter), open http://192.168.55.1:8888 (password jetson)"
 
 echo
-echo "Done. Next (see Tamiya-ESC02S/README.md): log out and back in once for the new groups,"
-echo "then calibrate the ESC (staff, section 5) and run the drive tests (section 6) with the wheels off the ground."
+echo "Done. Next (see Tamiya-ESC02S/README.md): log out and back in once for the new groups, have staff"
+echo "calibrate the ESC (section 5), then run the drive tests (section 6) with the wheels off the ground."
