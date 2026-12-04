@@ -3,7 +3,7 @@
 
 Steering follows the model's x prediction (smoothed, with a dead zone and a limit). Problems trigger
 recovery instead of stopping: a stalled camera -> wait at neutral and resume; stuck on a wall ->
-brake, neutral, reverse while steering the nose back toward the path, then carry on.
+back straight out (brake, neutral, reverse: the ESC's sequence), then carry on.
 """
 from __future__ import annotations
 
@@ -98,12 +98,13 @@ class AutoDriver:
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=2.0)
 
-    def _back_up(self, direction):
+    def _back_up(self):
+        """Stuck (hit a wall): back straight out, wheels centred, then the model takes over again."""
         cfg = self.settings
         self.state["mode"] = "recovering: backing up"
         if self.recorder:
-            self.recorder.event("back-up", steer=-direction * cfg.max_steer, throttle=-abs(cfg.reverse_speed))
-        self._steer(-direction * cfg.max_steer)  # reversing swings the nose the other way
+            self.recorder.event("back-up", steer=0.0, throttle=-abs(cfg.reverse_speed))
+        self._steer(0.0)  # straight back
         rev = -abs(cfg.reverse_speed)  # the ESC reverses only after brake -> neutral -> reverse
         for t, secs in ((rev, 0.15), (0.0, 0.15), (rev, cfg.reverse_seconds), (0.0, 0.3)):
             self._throttle(t)
@@ -236,8 +237,7 @@ class AutoDriver:
                     if recoveries > cfg.max_recoveries:
                         self.reason = f"still stuck after {cfg.max_recoveries} back-ups"
                         break
-                    direction = np.sign(x) if abs(x) > 0.1 else (np.sign(steer) or 1.0)
-                    self._back_up(direction)
+                    self._back_up()
                     steer, motion, free_since = 0.0, 10.0, None
                     history.clear()
                     motions.clear()
