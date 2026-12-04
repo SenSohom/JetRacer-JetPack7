@@ -84,6 +84,9 @@ def set_source(cell, text):
 
 
 def patch_notebook(path):
+    if not path.exists():  # the JetRacer app's install moves the old notebooks away
+        print(f"{path.name}: not there, skipped")
+        return
     nb = json.loads(path.read_text())
     changed = 0
     for cell in nb["cells"]:
@@ -130,8 +133,10 @@ for name in ["road_following.ipynb", "road_following_live.ipynb", "interactive_r
     patch_notebook(NB_DIR / name)
 
 ds = NB_DIR / "xy_dataset.py"
-src = ds.read_text()
-if "float(np.random.random(1)) > 0.5" in src:
+src = ds.read_text() if ds.exists() else ""
+if not src:
+    print("xy_dataset.py: not there, skipped")
+elif "float(np.random.random(1)) > 0.5" in src:
     ds.write_text(src.replace("float(np.random.random(1)) > 0.5", "np.random.random() > 0.5"))
     print("xy_dataset.py: numpy 2 fix")
 else:
