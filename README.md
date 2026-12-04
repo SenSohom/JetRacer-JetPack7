@@ -23,6 +23,10 @@ The original [**NVIDIA-AI-IOT/jetracer**](https://github.com/NVIDIA-AI-IOT/jetra
 > [!CAUTION]
 > Don't follow the original [software_setup.md](https://github.com/NVIDIA-AI-IOT/jetracer/blob/master/docs/software_setup.md) on JetPack 7. Use this guide instead. The original [hardware guide](https://github.com/NVIDIA-AI-IOT/jetracer/blob/master/docs/tamiya/hardware_setup.md) is still useful for the chassis build.
 
+> [!TIP]
+> Students drive the cars with the **JetRacer app** in [`car-app/`](car-app/): the JetRacer Simulator's app on the
+> real car (Drive, Collect, Train, Self‑Drive, Obstacles), instead of the Jupyter notebooks.
+
 ## 📊 Status
 
 | Area | Status | Notes |
