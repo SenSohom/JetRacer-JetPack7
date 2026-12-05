@@ -8,6 +8,7 @@ Car.drive(), and a watchdog stops the car when those commands stop coming (Wi-Fi
 """
 from __future__ import annotations
 
+import os
 import pathlib
 import socket
 import subprocess
@@ -60,6 +61,10 @@ def camera_label(kind: str, device: int = 0) -> str:
 def gst_pipeline(kind: str, device: int = 0) -> str:
     # appsink drop=true max-buffers=1: always the newest frame, never a queue of old ones (low latency)
     sink = "video/x-raw, format=BGR ! appsink drop=true max-buffers=1 sync=false"
+    if kind == "usb" and os.environ.get("JETRACER_USB_FORMAT", "").lower() == "mjpeg":
+        # compressed frames over USB, decoded by the Jetson's hardware decoder (being measured against raw YUYV)
+        return (f"v4l2src device=/dev/video{device} io-mode=2 ! image/jpeg, width={CAPTURE_W}, height={CAPTURE_H}, "
+                f"framerate=30/1 ! nvv4l2decoder mjpeg=1 ! nvvidconv ! video/x-raw, format=BGRx ! videoconvert ! {sink}")
     if kind == "usb":
         return (f"v4l2src device=/dev/video{device} ! video/x-raw, width={CAPTURE_W}, height={CAPTURE_H}, "
                 f"framerate=30/1 ! videoconvert ! {sink}")
