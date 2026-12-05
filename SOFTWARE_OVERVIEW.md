@@ -107,7 +107,8 @@ flowchart TD
   the steering it sent during the last *delay* seconds has not shown up in the picture yet. The driver adds up
   that steering, turns it into how far the picture will still turn (speed × tan(wheel angle) / wheelbase, times
   how far x moves per radian for this camera) and takes it off the model's x before steering. It uses only its own
-  commands, so a jumpy model can't make it flick. Default off; 0.20 s on rc5. (A first version extrapolated x
+  commands, so a jumpy model can't make it flick. Default off. On the track rc5 drove best with it off once its
+  steering centre was set (the off-centre wheels had been the bigger error); it stays for cars that weave. (A first version extrapolated x
   from its recent slope; it amplified the model's jumps into flicks at turn exits and was replaced.)
 - **Speed** can drop in corners ("slow down in corners").
 - **Recovery instead of stopping**, because real cars hit walls:
@@ -226,7 +227,7 @@ Changes for these, still being tested on rc5's track:
 - slowing down in corners never goes below a "slowest speed", so the car keeps rolling through the corner;
 - a stuck check based on the median picture change, which backs up 2–6 s after hitting the duct instead of 5–12 s;
 - a staff recording mode, `jetracer-car --record`;
-- USB cameras locked at 30 fps, and **Delay compensation**, a Smith predictor (0.20 s on rc5). In the simulator with rc5's delay and narrow view it lets rc5 keep strength 0.85–1.0 (needed for tight corners) without weaving; strength 0.5 alone stops the weave but under-steers 0.8 m corners. Smoothing filters and steering-rate limits were tested too and made the weave worse (later reaction);
+- USB cameras locked at 30 fps, and **Delay compensation**, a Smith predictor (default off; rc5 drove best with it off once its steering centre was set). In the simulator with rc5's delay and narrow view it lets rc5 keep strength 0.85–1.0 (needed for tight corners) without weaving; strength 0.5 alone stops the weave but under-steers 0.8 m corners. Smoothing filters and steering-rate limits were tested too and made the weave worse (later reaction);
 - staff latency tests, `car-app/tools/latency_test.py`.
 
 They are in [pull request #4](https://github.com/SenSohom/JetRacer-JetPack7/pull/4).

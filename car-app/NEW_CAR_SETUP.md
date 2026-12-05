@@ -35,6 +35,9 @@ release on the red flash after orange (each time flips it). Two short green flas
 
 ## 4. Steering centre (the wheels' true straight)
 
+This is the step that mattered most on rc5: with its wheels 0.08 off centre, the model's small corrections were
+swallowed and the car went straight where it should turn, and nothing else could make up for it.
+
 Most cars do not drive straight at steering 0 (rc5 curved left). The fix is software only: `steering_offset` in
 `~/jetracer/jetracer/nvidia_racecar.py` (keep a copy as `.bak-offset`). It is added to every steering command, so
 0 means straight in Drive, Collect and Self‑Drive.
@@ -62,7 +65,7 @@ restart the app.
 
 | Setting | Start with | Why |
 |---|---|---|
-| Delay compensation | **0.20 s** | the car sees and steers ~0.25 s late (camera ~85 ms, model ~22 ms, servo 0.1–0.15 s on rc5); without it, it weaves |
+| Delay compensation | **0 (off)** | rc5 drove best with it off once its steering centre was set (Dec 5). Only if a car weaves on straights, try 0.1–0.2 s (the car sees and steers ~0.25 s late) |
 | Steering strength | **1.0** on Brio cars | the Brio sees ~52° (the simulator 140°), so the same strength steers ~4× harder than in the simulator; CSI cars behave like the simulator |
 | Speed | **0.15**, then raise | the compensation was calibrated at slow speed |
 | Slowest speed | just above the speed where the motor stalls | rc5 stalls below ~0.12, uses 0.13 |
