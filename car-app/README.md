@@ -24,6 +24,9 @@ into this folder).
 Test it with the car **on the stand**: log in over SSH with `-L 8765:localhost:8765`, run `jetracer-car`, open
 http://localhost:8765, then drive with W A S D.
 
+Then go through the staff checklist **[NEW_CAR_SETUP.md](NEW_CAR_SETUP.md)**: steering direction, reverse, the
+wheels' true centre, delay compensation and the per-car self-drive settings (what rc5 taught us).
+
 ## How it differs from the simulator
 
 | | Simulator | Car |
