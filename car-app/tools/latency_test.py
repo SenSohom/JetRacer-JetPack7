@@ -11,6 +11,9 @@ Stop the app first (the tests need the camera). On the car, in the car-app folde
     ~/jr/bin/python tools/latency_test.py steer --wait 20
         On an open floor (3 m ahead, 1 m to each side). After --wait seconds the car drives slowly and swings
         the steering left/right a few times. Delay: steering command -> the picture starts turning.
+    ~/jr/bin/python tools/latency_test.py trim --wait 5
+        On an open floor (3-4 m ahead). Drives slowly at a few steering values and measures how fast the picture
+        turns at each: the steering that drives straight (the wheels' true centre).
 
 Each test writes ~/jetracer/latency/<test>-<time>/summary.txt and its raw data.
 """
@@ -317,6 +320,80 @@ def steer(args):
     report(d, lines + [f"run: {why}; speed {args.speed}, swings ±{args.amp} for {args.half} s; {camera_controls(cam)}"])
 
 
+def trim(args):
+    """Drive at a few steering values; the picture's turning rate at each -> the steering that drives straight."""
+    d = out_dir("trim")
+    cam = open_camera()
+    car = Car()
+    rc = car.racecar
+    if rc is None:
+        sys.exit("no servo driver")
+    values = [float(v) for v in args.values.split(",")]
+    frames, t_f = [], []
+    stop = threading.Event()
+
+    def collect():
+        seen = cam.latest()[1]
+        while not stop.is_set():
+            got = cam.wait(seen, 0.5)
+            if got is None:
+                continue
+            frame, seen, t_pub = got
+            frames.append(cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (320, 180), interpolation=cv2.INTER_AREA))
+            t_f.append(t_pub)
+
+    def send(s, th):
+        rc.steering_motor.throttle = max(-1.0, min(1.0, s * rc.steering_gain + rc.steering_offset))
+        rc.throttle_motor.throttle = max(-1.0, min(1.0, th * rc.throttle_gain))
+
+    print(f"starting in {args.wait:.0f} s; steering offset now {rc.steering_offset:+.3f}", flush=True)
+    time.sleep(args.wait)
+    threading.Thread(target=collect, daemon=True).start()
+    segs, why = [], "done"
+    try:
+        send(values[len(values) // 2], args.speed)
+        time.sleep(args.runup)  # get rolling (at the middle value: about straight)
+        for s in values:
+            send(s, args.speed)
+            t0 = time.time()
+            segs.append((s, t0 + args.hold - args.measure, t0 + args.hold))
+            while time.time() < t0 + args.hold:
+                time.sleep(0.01)
+                if len(frames) > 20 and float(np.abs(frames[-1].astype(np.int16) - frames[-16]).mean()) < 1.0:
+                    why = "stopped early: the picture stopped changing (blocked?)"
+                    raise StopIteration
+    except StopIteration:
+        pass
+    finally:
+        send(0.0, 0.0)
+        time.sleep(0.4)
+        stop.set()
+        car.close()
+        cam.close()
+    t = np.array(t_f)
+    dx = phase_shifts(frames)
+    rate = dx / np.diff(t, prepend=np.nan)
+    move = [np.nan] + [float(np.abs(a.astype(np.int16) - b).mean()) for a, b in zip(frames[:-1], frames[1:])]
+    np.savetxt(d / "frames.csv", np.c_[t, dx, rate, move], delimiter=",", fmt="%.6f",
+               header="t_publish,shift_px,rate_px_per_s,picture_change")
+    rows = []
+    for s, a, b in segs:
+        m = (t >= a) & (t <= b) & ~np.isnan(rate)
+        if m.sum() >= 5:
+            rows.append((s, float(np.median(rate[m])), float(np.median(np.array(move)[m]))))
+    lines = [f"trim test: speed {args.speed}, {args.hold} s at each steering, measured over the last {args.measure} s; {why}",
+             "   steering   picture turns (px/s, + = the car turns left)   picture change"]
+    lines += [f"   {s:+.2f}      {r:+7.0f}                                      {mv:5.1f}" for s, r, mv in rows]
+    if len(rows) >= 2:
+        sv = np.array([r[0] for r in rows]); rv = np.array([r[1] for r in rows])
+        slope, icpt = np.polyfit(sv, rv, 1)
+        straight = -icpt / slope if slope else float("nan")
+        lines.append(f"drives straight at steering {straight:+.2f} (straight-line fit; slope {slope:.0f} px/s per unit)")
+        lines.append(f"-> to make 0 straight: steering_offset {rc.steering_offset + straight * rc.steering_gain:+.3f} "
+                     f"(now {rc.steering_offset:+.3f}, steering_gain {rc.steering_gain:+.2f})")
+    report(d, lines)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="test", required=True)
@@ -334,8 +411,15 @@ def main():
     p.add_argument("--half", type=float, default=0.7, help="seconds per swing")
     p.add_argument("--cycles", type=int, default=2)
     p.add_argument("--straight", type=float, default=1.0, help="seconds straight before the swings")
+    p = sub.add_parser("trim")
+    p.add_argument("--wait", type=float, default=5, help="seconds before it drives")
+    p.add_argument("--speed", type=float, default=0.15)
+    p.add_argument("--values", default="0,0.2,0.4", help="steering values to drive at")
+    p.add_argument("--runup", type=float, default=0.8, help="seconds to get rolling first")
+    p.add_argument("--hold", type=float, default=1.0, help="seconds at each value")
+    p.add_argument("--measure", type=float, default=0.5, help="measured over the last seconds of each")
     args = ap.parse_args()
-    {"pipeline": pipeline, "screen": screen, "steer": steer}[args.test](args)
+    {"pipeline": pipeline, "screen": screen, "steer": steer, "trim": trim}[args.test](args)
 
 
 if __name__ == "__main__":
