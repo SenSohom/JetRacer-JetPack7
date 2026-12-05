@@ -99,11 +99,31 @@ $("stop-button").onclick = stopCar;
 const cam = $("camera");
 const ring = $("ring");
 const ringMode = () => !editing() && (mode === "collect" || (mode === "obstacles" && obsSub === "teach"));
+const steerText = (v) => (Math.abs(v) < 0.005 ? "0.00" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(2));
+// Collect: the steering scale over the camera (centre 0, edges -1 / +1 = full lock), lines every 0.2
+for (let i = -5; i <= 5; i++) {
+  const v = i / 5, left = `${(v + 1) * 50}%`;
+  if (i > -5 && i < 5) {
+    const t = document.createElement("div");
+    t.className = `tick${i === 0 ? " zero" : ""}`;
+    t.style.left = left;
+    $("steer-scale").appendChild(t);
+  }
+  const l = document.createElement("span");
+  l.className = `tick-label${i === -5 ? " edge-left" : i === 5 ? " edge-right" : ""}`;
+  l.style.left = left;
+  l.textContent = i === 0 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(1);
+  $("steer-scale").appendChild(l);
+}
+const ringValue = document.createElement("span");
+ringValue.className = "ring-value";
+ring.appendChild(ringValue);
 $("camera-card").addEventListener("mousemove", (e) => {
   if (!ringMode()) { ring.classList.remove("visible"); return; }
   const r = cam.getBoundingClientRect();
   ring.style.left = `${e.clientX - r.left}px`;
   ring.style.top = `${e.clientY - r.top}px`;
+  ringValue.textContent = mode === "collect" ? steerText(Math.max(-1, Math.min(1, 2 * (e.clientX - r.left) / r.width - 1))) : "";
   ring.classList.add("visible");
 });
 $("camera-card").addEventListener("mouseleave", () => ring.classList.remove("visible"));

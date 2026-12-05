@@ -577,20 +577,14 @@ class CarApp:
                 self._step_cancel.clear()
                 threading.Thread(target=self._collect_step, args=(steer,), daemon=True, name="collect-step").start()
 
-    def _steer_to_click(self, u, v):
-        """Steering that drives the car through the clicked floor point (pure pursuit), + = right like the lane
-        model. Clicked at or above the horizon: toward that direction, 1 m ahead."""
-        target = self.geo.floor_point(u, v)
-        if target is None or target[0] < FRONT:
-            xr, yr, _ = self.geo._ray(u * 2 - 1, v * 2 - 1)
-            angle = np.arctan2(yr, xr)
-            target = (FRONT + np.cos(angle), np.sin(angle))
-        tx, ty = min(float(target[0]), 3.0), float(target[1])
-        delta = np.arctan2(2 * WHEELBASE * ty, tx * tx + ty * ty)
-        return float(np.clip(-delta / MAX_STEER_ANGLE + self.settings.steering_bias, -1, 1))
+    @staticmethod
+    def _steer_to_click(u, v):
+        """The click's place across the picture is the steering (the scale over the Collect camera): centre 0,
+        left edge -1 (full left), right edge +1 (full right). The model learns x the same way."""
+        return float(np.clip(2 * u - 1, -1, 1))
 
     def _collect_step(self, steer):
-        """Collect: like the simulator's "move forward after each click", but driven: toward the clicked point for
+        """Collect: like the simulator's "move forward after each click", but driven: steering as clicked, for
         step_seconds at the W A S D speed, a short brake, then still. Clicks wait until the picture has settled."""
         try:
             end = time.time() + self.step_seconds
