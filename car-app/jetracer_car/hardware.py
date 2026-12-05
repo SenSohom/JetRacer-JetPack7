@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pathlib
 import socket
+import subprocess
 import threading
 import time
 
@@ -67,6 +68,16 @@ def gst_pipeline(kind: str, device: int = 0) -> str:
             f"videoconvert ! {sink}")
 
 
+def lock_frame_rate(device: int = 0) -> None:
+    """Logitech webcams lower their frame rate in dim light (to expose longer): 15 fps in the darker parts of a track,
+    so the car sees every picture 33 ms later and corrects half as often. Keep 30 fps (the picture gets a bit darker)."""
+    try:
+        subprocess.run(["v4l2-ctl", "-d", f"/dev/video{device}", "-c", "exposure_dynamic_framerate=0"],
+                       capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass  # no v4l2-ctl, or a camera without that setting
+
+
 class Camera:
     """Captures in a background thread; reopens the camera if it stops (e.g. a loose USB cable)."""
 
@@ -115,6 +126,8 @@ class Camera:
                 time.sleep(2.0)
                 continue
             self.error = ""
+            if self.kind == "usb":
+                lock_frame_rate(self.device)
             fails = black = n = 0
             while self._running:
                 ok, frame = cap.read()

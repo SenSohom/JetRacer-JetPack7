@@ -92,7 +92,7 @@ Steering and throttle are values in −1…1. The servo gets `steering × 0.65` 
 ```mermaid
 flowchart TD
   F[camera frame<br/>newest only, background thread] --> P[ResNet: point x, y]
-  P --> St["steering = smooth( clip(gain·x + trim, ±limit) ), dead zone 0.05"]
+  P --> St["aim = x + compensation × (how fast x moves)<br/>steering = smooth( clip(gain·aim + trim, ±limit) ), dead zone 0.05"]
   P --> Th["throttle = Speed × (1 − slowdown × abs steering)"]
   St --> W[servo, ESC]
   Th --> W
@@ -103,6 +103,9 @@ flowchart TD
 
 - **Steering** follows the model's x: a dead zone, a gain ("steering strength"), a trim, a limit and
   exponential smoothing. All are sliders students tune live.
+- **Delay compensation** (real car): the car sees and steers late (about 0.25 s on rc5), so it can aim where the
+  model's point will be that much later, from the slope of x over the last 0.15 s. Default off; 0.10 s helps a
+  weaving car. Larger values react to the model's small jitters and make it worse.
 - **Speed** can drop in corners ("slow down in corners").
 - **Recovery instead of stopping**, because real cars hit walls:
   - **Stuck** (the picture barely changes although the throttle is on, e.g. after hitting a wall): stop,
@@ -198,6 +201,8 @@ so the network stays unbiased.
 | Obstacles | cones, boxes, barrels; boxes labelled by the simulator | boxes only; students draw the boxes |
 | Obstacle step 1 | random obstacle layout | camera tilt setup |
 | Detector | Faster R‑CNN or SSDlite | Faster R‑CNN MobileNetV3‑320 |
+| Delay (the world changes → the steering has acted) | about 0.07 s (servo travel only; the picture is instant, 60 fps) | about 0.25 s: camera ~85 ms, model ~22 ms, servo 0.1–0.15 s (rc5) |
+| Camera view | 140° wide-angle lens | 140° on CSI cars, about 52° on Brio 105 cars: the same steering strength steers about 4× harder |
 
 ## 9. What the real track taught us (December 2026)
 
@@ -208,13 +213,18 @@ so the network stays unbiased.
 | A real motor **stalls below a minimum throttle** (about 0.11–0.12 on rc5). A simulated car that is already moving keeps rolling at any throttle | Slowing down in corners stopped the car in the middle of turns |
 | The track's walls are **soft ducts**, so the picture keeps wobbling when the car pushes into one | The stuck check, tuned on the simulator's camera, reacted late |
 | **Recording** the camera and every decision on the car shows the cause directly | The model asks for too little steering at the tightest corner, so it needs more training images there |
+| The real car **reacts about 4× later** than the simulator: ~0.25 s, measured with [`car-app/tools/latency_test.py`](car-app/tools/latency_test.py) (camera ~85 ms, model 22 ms, steering command → turn first visible 170 ms) | It over-corrects and weaves where the simulator drives straight |
+| The Brio webcam **sees ~52°**, the simulator 140°, so the same steering strength steers ~4× harder | With the measured delay added, the simulator weaves exactly like rc5 at the equivalent strength (0.85 on rc5 ≈ 3.7 in the simulator) |
+| In dim light the Brio **drops to 15 fps** (Logitech's `exposure_dynamic_framerate`) | Up to 30% of a run at half the frame rate, about 33 ms more delay; the simulator with that delay weaves much more |
 
 Changes for these, still being tested on rc5's track:
 - back-ups stop, centre the wheels, then go straight back (earlier: full lock the other way, to swing the nose toward the lane);
 - Reverse speed, reverse time and slowest-speed sliders;
 - slowing down in corners never goes below a "slowest speed", so the car keeps rolling through the corner;
 - a stuck check based on the median picture change, which backs up 2–6 s after hitting the duct instead of 5–12 s;
-- a staff recording mode, `jetracer-car --record`.
+- a staff recording mode, `jetracer-car --record`;
+- USB cameras locked at 30 fps, and a **Delay compensation** slider (try 0.10 s; on Brio cars also lower the steering strength to about 0.5–0.7);
+- staff latency tests, `car-app/tools/latency_test.py`.
 
 They are in [pull request #4](https://github.com/SenSohom/JetRacer-JetPack7/pull/4).
 

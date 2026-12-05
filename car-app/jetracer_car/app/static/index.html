@@ -219,7 +219,9 @@
         <div class="field"><div class="field-row"><div class="label">Slowest speed<span class="hint">corners never go slower, so the car keeps rolling; below it the motor stalls</span></div><span class="value" id="v-min-speed"></span></div>
           <input type="range" id="min_speed" min="0.05" max="0.4" step="0.01"></div>
         <div class="field"><div class="field-row"><span>Steering strength</span><span class="value" id="v-gain"></span></div>
-          <input type="range" id="steering_gain" min="0.4" max="2.0" step="0.05"></div>
+          <input type="range" id="steering_gain" min="0.2" max="2.0" step="0.05"></div>
+        <div class="field"><div class="field-row"><div class="label">Delay compensation<span class="hint">the car sees and steers late; this aims where the road will be. Weaving on straights: try 0.10 s</span></div><span class="value" id="v-delay"></span></div>
+          <input type="range" id="delay_comp" min="0" max="0.3" step="0.01"></div>
         <div class="field"><div class="field-row"><span>Smoothness</span><span class="value" id="v-smoothing"></span></div>
           <input type="range" id="smoothing" min="0" max="0.85" step="0.05"></div>
         <div class="field"><div class="field-row"><span>Steering limit</span><span class="value" id="v-max"></span></div>

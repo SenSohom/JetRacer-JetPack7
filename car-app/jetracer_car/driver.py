@@ -35,6 +35,11 @@ class DriveSettings:
     motion_window: float = 0.5
     reverse_seconds: float = 0.6   # how long it backs up
     center_seconds: float = 0.5    # before backing up: stopped, wheels turning back to centre
+    delay_comp: float = 0.0        # seconds: aim where the target point will be this much later, judged from how
+                                   # fast it moved over the last trend_seconds. The real car sees ~0.09 s late (camera)
+                                   # and its steering acts ~0.1-0.2 s late (servo); without this it over-corrects and
+                                   # weaves. 0 = off (steer at the point as seen).
+    trend_seconds: float = 0.15
     max_recoveries: int = 6
     progress_seconds: float = 3.0
     frozen_seconds: float = 0.4
@@ -56,6 +61,7 @@ class AutoDriver:
         self._thread = None
         self._latest = {"image": None, "extra": None, "count": 0, "time": time.time()}
         self._grabbing = False
+        self._xs = collections.deque()  # (time, model x) over the last trend_seconds, for delay_comp
         self.recorder = None  # a Recorder (jetracer-car --record): every frame and decision, for staff
 
     # --- hardware writes (directly to the channels; tolerate I2C glitches like the car code)
@@ -112,6 +118,7 @@ class AutoDriver:
             self._throttle(t)
             time.sleep(secs)
         self._steer(0.0)
+        self._xs.clear()  # the view jumped: no trend across the back-up
 
     def _lane_steer(self, image, steer):
         """The road-following model's point (x, y) and the smoothed steering toward it."""
@@ -120,9 +127,24 @@ class AutoDriver:
         x, y = predict(self.model, image)
         ms = 1000 * (time.perf_counter() - t_infer)
         self.state["infer_ms"] = ms if not self.state["infer_ms"] else 0.9 * self.state["infer_ms"] + 0.1 * ms
-        target = 0.0 if abs(x) < cfg.deadzone else x * cfg.steering_gain
+        aim = x + cfg.delay_comp * self._x_trend(x) if cfg.delay_comp > 0 else x
+        target = 0.0 if abs(aim) < cfg.deadzone else aim * cfg.steering_gain
         target = max(-cfg.max_steer, min(cfg.max_steer, target + cfg.steering_bias))
         return x, y, cfg.smoothing * steer + (1 - cfg.smoothing) * target
+
+    def _x_trend(self, x):
+        """How fast the model's x is moving (per second): the slope of a straight line through the last frames."""
+        now = time.time()
+        xs = self._xs
+        xs.append((now, x))
+        while xs and xs[0][0] < now - self.settings.trend_seconds:
+            xs.popleft()
+        if len(xs) < 3:
+            return 0.0
+        t = np.array([a for a, _ in xs])
+        v = np.array([b for _, b in xs])
+        t -= t.mean()
+        return float((t * (v - v.mean())).sum() / max((t * t).sum(), 1e-6))
 
     def _control(self, image, extra, steer, now):
         """One frame: (steering, throttle, model x, model y). Subclasses add more (e.g. obstacle avoidance)."""
@@ -142,6 +164,7 @@ class AutoDriver:
         free_since = None
         recoveries = 0
         waiting = False
+        self._xs.clear()
         try:
             self._steer(0.0)
             self._throttle(cfg.throttle)
@@ -171,6 +194,7 @@ class AutoDriver:
                 if waiting:
                     waiting, free_since = False, None
                     motions.clear()  # the car stood still while waiting: not stuck
+                    self._xs.clear()
                     self.state["mode"] = "driving"
                     self._throttle(cfg.throttle)
                     throttle_sent = cfg.throttle

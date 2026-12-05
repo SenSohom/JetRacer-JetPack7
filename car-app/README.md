@@ -35,11 +35,14 @@ http://localhost:8765, then drive with W A S D.
 | Self-drive back-up when stuck | fixed reverse speed and time, steering the nose back toward the lane | stop, centre the wheels (0.5 s), then **straight back**; **Reverse speed** and **Reverse time** sliders in Self‑Drive (defaults 0.11 and 0.6 s; also used by Obstacles → Drive) |
 | Slowing down (corners, obstacles) | any amount: a moving simulated car keeps rolling | never below **Slowest speed** (Self‑Drive, default 0.12): below it the real motor stalls, and the car would stop in the corner and back up for nothing |
 | Stuck check (back-up) | picture change below 0.8 for 2.5 s | **median** picture change over 2 s below 3: a real camera's picture changes far more, and a soft wall flexes. Tuned on rc5's track recordings: backs up 2–6 s after hitting the duct instead of 5–12 s |
+| Delay: the world changes → the steering has acted | almost none: the picture is rendered instantly at 60 fps, the servo only needs 0.14 s to full lock | about **0.25 s** on rc5 (measured with `tools/latency_test.py`): camera about 85 ms, model 22 ms, servo 0.1–0.15 s. The **Delay compensation** slider (Self‑Drive, default off; try 0.10 s) aims where the model's point is heading. USB cameras are kept at 30 fps (in dim light they dropped to 15 fps) |
+| Camera view | 140° (the wide-angle IMX219 lens) | the same on CSI cars; the Brio 105 USB webcam sees only about 52°, so the same **Steering strength** steers about 4× harder: start around 0.5 on Brio cars (rc5, rc6, ece381‑16), or they weave |
 | Obstacles | cones, boxes, barrels; boxes drawn by the simulator | **boxes only**; students drag the boxes on each picture (a trained detector pre-draws them) |
 | Obstacles step 1 | Course (obstacle layout) | **Setup**: camera tilt, so distances on the floor are right (a box 1 m ahead) |
 | Detector | Faster R‑CNN or SSDlite | Faster R‑CNN MobileNetV3‑320 (60 ms per frame on the Orin Nano; SSDlite is 145 ms there) |
 
-Measured on rc5 (Orin Nano, Brio 105 USB camera): camera 30 fps at 640 × 360, ResNet‑18 8 ms per frame,
+Measured on rc5 (Orin Nano, Brio 105 USB camera): camera 30 fps at 640 × 360, ResNet‑18 8–15 ms back to back but
+about 22 ms per frame while driving (the GPU clocks down between frames),
 training 105–230 images/s (a 200-image, 25-epoch run takes about a minute).
 
 ## Safety
@@ -78,6 +81,11 @@ training 105–230 images/s (a 200-image, 25-epoch run takes about a minute).
 | `start_car.py`, `jetracer-car` | start script and command |
 
 Staff: `jetracer-car --record` saves every self-drive run to `~/jetracer/recordings/` (each frame the driver used, plus `log.csv` with the model's target, steering, throttle, picture change and back-ups), to see on a computer why a car misbehaves on the track.
+
+Staff: `tools/latency_test.py` measures how late a car reacts (stop the app first; results in `~/jetracer/latency/`):
+`pipeline` on the desk (camera rate, model, servo writes), `screen` with the camera pointed at a PC running
+`tools/screen_flasher.py` (camera delay), `steer --wait 20` on an open floor (steering command → the picture turning).
+rc5, December 2026: software 24 ms, camera about 85 ms, steering command → the turn first visible 170 ms, half of it 190–230 ms.
 
 Testing on a PC without a car, with the simulator standing in for the camera and the car:
 
