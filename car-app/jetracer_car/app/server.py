@@ -590,7 +590,9 @@ class CarApp:
 
     def _collect_step(self, steer):
         """Collect: like the simulator's "move forward after each click", but driven: steering as clicked, for
-        step_seconds at the W A S D speed, a short brake, then still. Clicks wait until the picture has settled."""
+        step_seconds at the W A S D speed, a short brake, then still. Clicks wait until the picture has settled.
+        The wheels stay where they were steered (no return to centre): the next click starts from there, the way
+        self-drive carries its steering from one frame to the next. Stop (Esc) and the W A S D keys still take over."""
         try:
             end = time.time() + self.step_seconds
             while time.time() < end and not self._step_cancel.is_set() and self.mode == "collect":
@@ -599,10 +601,10 @@ class CarApp:
             if not self._step_cancel.is_set():
                 self.car.drive(-self.speed_limit, steer)  # brake (the ESC brakes on reverse while rolling forward)
                 time.sleep(0.1)
-            self.car.drive(0.0, 0.0)
+                self.car.drive(0.0, steer)  # still, wheels kept at the clicked steering
             self._step_cancel.wait(0.35)  # the car comes to rest and the camera catches up
         finally:
-            self.car.drive(0.0, 0.0)
+            self.car.drive(0.0, self.car.steering)  # never leave the motor on; the steering stays as it is now
             self._stepping = False
 
     def undo(self):
