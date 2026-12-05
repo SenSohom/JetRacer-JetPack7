@@ -282,7 +282,8 @@ def steer(args):
 
     print(f"starting in {args.wait:.0f} s: unplug the cable and put the car on the open floor", flush=True)
     time.sleep(args.wait)
-    threading.Thread(target=collect, daemon=True).start()
+    collector = threading.Thread(target=collect, daemon=True)
+    collector.start()
     # steering plan: straight, then left/right swings of --amp
     plan = [(0.0, args.straight)]
     for i in range(2 * args.cycles):
@@ -312,8 +313,11 @@ def steer(args):
         send(0.0, 0.0)
         time.sleep(0.5)
         stop.set()
+        collector.join(timeout=2)
         car.close()
         cam.close()
+    n = min(len(frames), len(t_f))
+    frames, t_f = frames[:n], t_f[:n]
     np.savetxt(d / "commands.csv", np.array(cmds), delimiter=",", fmt="%.6f", header="t_sent,steer,throttle")
     np.savez_compressed(d / "frames.npz", t=np.array(t_f), frames=np.array(frames))
     lines = analyse_steer(d, np.array(t_f), frames, cmds, schedule)
@@ -348,7 +352,8 @@ def trim(args):
 
     print(f"starting in {args.wait:.0f} s; steering offset now {rc.steering_offset:+.3f}", flush=True)
     time.sleep(args.wait)
-    threading.Thread(target=collect, daemon=True).start()
+    collector = threading.Thread(target=collect, daemon=True)
+    collector.start()
     segs, why = [], "done"
     try:
         send(values[len(values) // 2], args.speed)
@@ -368,9 +373,11 @@ def trim(args):
         send(0.0, 0.0)
         time.sleep(0.4)
         stop.set()
+        collector.join(timeout=2)
         car.close()
         cam.close()
-    t = np.array(t_f)
+    n = min(len(frames), len(t_f))
+    frames, t = frames[:n], np.array(t_f[:n])
     dx = phase_shifts(frames)
     rate = dx / np.diff(t, prepend=np.nan)
     move = [np.nan] + [float(np.abs(a.astype(np.int16) - b).mean()) for a, b in zip(frames[:-1], frames[1:])]
