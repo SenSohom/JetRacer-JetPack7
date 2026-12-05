@@ -92,7 +92,7 @@ Steering and throttle are values in −1…1. The servo gets `steering × 0.65` 
 ```mermaid
 flowchart TD
   F[camera frame<br/>newest only, background thread] --> P[ResNet: point x, y]
-  P --> St["aim = x + compensation × (how fast x moves)<br/>steering = smooth( clip(gain·aim + trim, ±limit) ), dead zone 0.05"]
+  P --> St["aim = x − turn still coming from steering already sent (Smith predictor)<br/>steering = smooth( clip(gain·aim + trim, ±limit) ), dead zone 0.05"]
   P --> Th["throttle = Speed × (1 − slowdown × abs steering)"]
   St --> W[servo, ESC]
   Th --> W
@@ -103,9 +103,12 @@ flowchart TD
 
 - **Steering** follows the model's x: a dead zone, a gain ("steering strength"), a trim, a limit and
   exponential smoothing. All are sliders students tune live.
-- **Delay compensation** (real car): the car sees and steers late (about 0.25 s on rc5), so it can aim where the
-  model's point will be that much later, from the slope of x over the last 0.15 s. Default off; 0.10 s helps a
-  weaving car. Larger values react to the model's small jitters and make it worse.
+- **Delay compensation** (real car, a Smith predictor): the car sees and steers late (about 0.25 s on rc5), so
+  the steering it sent during the last *delay* seconds has not shown up in the picture yet. The driver adds up
+  that steering, turns it into how far the picture will still turn (speed × tan(wheel angle) / wheelbase, times
+  how far x moves per radian for this camera) and takes it off the model's x before steering. It uses only its own
+  commands, so a jumpy model can't make it flick. Default off; 0.20 s on rc5. (A first version extrapolated x
+  from its recent slope; it amplified the model's jumps into flicks at turn exits and was replaced.)
 - **Speed** can drop in corners ("slow down in corners").
 - **Recovery instead of stopping**, because real cars hit walls:
   - **Stuck** (the picture barely changes although the throttle is on, e.g. after hitting a wall): stop,
@@ -223,7 +226,7 @@ Changes for these, still being tested on rc5's track:
 - slowing down in corners never goes below a "slowest speed", so the car keeps rolling through the corner;
 - a stuck check based on the median picture change, which backs up 2–6 s after hitting the duct instead of 5–12 s;
 - a staff recording mode, `jetracer-car --record`;
-- USB cameras locked at 30 fps, and a **Delay compensation** slider (try 0.10 s; on Brio cars also lower the steering strength to about 0.5–0.7);
+- USB cameras locked at 30 fps, and **Delay compensation**, a Smith predictor (0.20 s on rc5). In the simulator with rc5's delay and narrow view it lets rc5 keep strength 0.85–1.0 (needed for tight corners) without weaving; strength 0.5 alone stops the weave but under-steers 0.8 m corners. Smoothing filters and steering-rate limits were tested too and made the weave worse (later reaction);
 - staff latency tests, `car-app/tools/latency_test.py`.
 
 They are in [pull request #4](https://github.com/SenSohom/JetRacer-JetPack7/pull/4).

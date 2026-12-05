@@ -138,6 +138,11 @@ class CarApp:
         self._drive_run = None
         # Obstacles: camera setup, photos + detector, taught avoidance
         self.geo = CameraGeometry.load(self.workspace / "camera_setup.json", camera.kind)
+        # Delay compensation needs how far the model's x moves per radian the car turns (the camera's view) and,
+        # in the simulator (start_car.py --sim), its slower speed per unit of throttle
+        self.settings.x_per_rad = 1 / self.geo._a
+        if camera.kind == "sim":
+            self.settings.speed_per_throttle = 2.3
         self.det_path = self.workspace / "obstacle_detector.pth"
         self.avoid_path = self.workspace / "obstacle_avoidance.pth"
         self.obs_settings_path = self.workspace / "obstacle_settings.json"

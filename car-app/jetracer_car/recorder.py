@@ -3,7 +3,7 @@
 Started with `jetracer-car --record`. Each self-drive run (Self-Drive or Obstacles -> Drive) gets a folder
 ~/jetracer/recordings/<car>-<date>-<time>/ with
     frames/00001.jpg ...   the model's 224 x 224 view, every frame the driver used
-    log.csv                per frame: time, model target x/y, steering, throttle sent, motion (stuck check),
+    log.csv                per frame: time, model target x/y, aim (x after delay compensation), steering, throttle sent, motion (stuck check),
                            mode, back-ups; plus event rows (back-up, camera stall, stop)
 Frames are written by a background thread; if the disk can't keep up, frames are dropped (counted in the
 last row), never the driving.
@@ -18,7 +18,7 @@ import time
 
 import cv2
 
-FIELDS = ("t", "frame", "x", "y", "steer", "throttle", "motion", "mode", "phase", "recoveries", "event")
+FIELDS = ("t", "frame", "x", "y", "aim", "steer", "throttle", "motion", "mode", "phase", "recoveries", "event")
 
 
 class Recorder:
