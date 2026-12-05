@@ -63,6 +63,10 @@ restart the app.
 
 ## 5. Self-drive settings (Self‑Drive tab, saved per car)
 
+The self-drive problems (weaving, going straight where it should turn) showed up only on cars with the **Brio
+USB webcam**, never on the CSI cars: the webcam sees ~52° instead of ~140° (the simulator copies the CSI camera) and
+runs at 30 fps instead of 60. Take extra care with the steering centre on webcam cars.
+
 | Setting | Start with | Why |
 |---|---|---|
 | Delay compensation | **0 (off)** | rc5 drove best with it off once its steering centre was set (Dec 5). Only if a car weaves on straights, try 0.1–0.2 s (the car sees and steers ~0.25 s late) |
