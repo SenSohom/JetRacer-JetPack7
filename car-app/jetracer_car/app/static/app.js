@@ -121,6 +121,7 @@ cam.addEventListener("click", async (e) => {
     return;
   }
   if (mode !== "collect") return;
+  if (state && state.stepping) return;  // the car is still moving toward the last click
   flash();
   ring.classList.add("pulse"); setTimeout(() => ring.classList.remove("pulse"), 120);
   await api("/api/collect/click", { u, v });
@@ -214,6 +215,12 @@ document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("cl
 
 function setOption(key, value) { api("/api/collect/options", { [key]: value }).then(refresh); }
 $("opt-preview").addEventListener("change", (e) => setOption("preview", e.target.checked));
+$("opt-auto").addEventListener("change", (e) => setOption("auto_step", e.target.checked));
+$("step_seconds").addEventListener("input", (e) => {
+  $("v-step").textContent = `${Number(e.target.value).toFixed(2)} s`;
+  clearTimeout(sliderTimer);
+  sliderTimer = setTimeout(() => setOption("step_seconds", Number(e.target.value)), 120);
+});
 document.querySelectorAll("#dataset button").forEach((b) => b.addEventListener("click", () => setOption("dataset", b.dataset.value)));
 
 $("speed-limit").addEventListener("input", (e) => { $("speed-limit-value").textContent = Number(e.target.value).toFixed(2); api("/api/speed_limit", { value: Number(e.target.value) }); });
@@ -373,10 +380,15 @@ function render(s) {
   // collect
   $("collect-count").textContent = s.images;
   $("collect-ring").querySelector(".bar").style.strokeDashoffset = 119.4 * (1 - Math.min(1, s.images / GOAL));
-  $("collect-sub").textContent = s.images === 0 ? "Drive with W A S D, stop, then click the camera where the car should drive."
+  $("collect-sub").textContent = s.stepping ? "Moving toward your click…"
+    : s.images === 0 ? (s.auto_step ? "Click the camera where the car should drive: it then drives a short step there."
+                                    : "Drive with W A S D, stop, then click the camera where the car should drive.")
     : s.images < GOAL ? `${GOAL - s.images} more to go. Cover the whole track, corners too.`
     : "Great set. Train it in step 3.";
   $("opt-preview").checked = s.preview;
+  $("opt-auto").checked = s.auto_step;
+  $("step-field").classList.toggle("hidden", !s.auto_step);
+  if (document.activeElement !== $("step_seconds")) { $("step_seconds").value = s.step_seconds; $("v-step").textContent = `${s.step_seconds.toFixed(2)} s`; }
   document.querySelectorAll("#dataset button").forEach((b) => b.classList.toggle("active", b.dataset.value === s.dataset));
   if (s.snapshot_id !== lastSnapshot) {
     lastSnapshot = s.snapshot_id;

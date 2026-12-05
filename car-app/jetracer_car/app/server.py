@@ -116,6 +116,10 @@ class CarApp:
         self.mode = "drive"
         self.dataset_name = "A"
         self.preview = True
+        self.auto_step = True      # Collect: after each click, drive a short step toward the clicked point
+        self.step_seconds = 0.3    # how long that step drives, at the W A S D speed
+        self._stepping = False
+        self._step_cancel = threading.Event()
         self.speed_limit = 0.25
         self.settings = DriveSettings(throttle=0.2, smoothing=0.5)
         self.driver: AutoDriver | None = None
@@ -237,9 +241,13 @@ class CarApp:
         for k in self.SELF_DRIVE_KEYS:
             if k in saved.get("self_drive", {}):
                 setattr(self.settings, k, float(saved["self_drive"][k]))
+        collect = saved.get("collect", {})
+        self.auto_step = bool(collect.get("auto_step", self.auto_step))
+        self.step_seconds = float(np.clip(collect.get("step_seconds", self.step_seconds), 0.1, 1.0))
 
     def _save_app_settings(self):
-        data = {"speed_limit": self.speed_limit, "self_drive": {k: getattr(self.settings, k) for k in self.SELF_DRIVE_KEYS}}
+        data = {"speed_limit": self.speed_limit, "self_drive": {k: getattr(self.settings, k) for k in self.SELF_DRIVE_KEYS},
+                "collect": {"auto_step": self.auto_step, "step_seconds": self.step_seconds}}
         try:
             self.app_settings_path.write_text(json.dumps(data, indent=1))
         except OSError:
@@ -463,6 +471,7 @@ class CarApp:
             "name": self.name, "mode": self.mode, "dataset": self.dataset_name,
             "datasets": {n: len(Dataset(self.workspace, n)) for n in ("A", "B")},
             "images": len(self.dataset), "preview": self.preview,
+            "auto_step": self.auto_step, "step_seconds": self.step_seconds, "stepping": self._stepping,
             "hardware": {"camera": self.camera.label, "camera_ok": self.camera.ok, "camera_error": self.camera.error,
                          "fps": round(self.camera.fps, 1), "car_ok": self.car.ok, "car_error": self.car.error,
                          "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"},
@@ -527,6 +536,7 @@ class CarApp:
             self.mode = mode
 
     def stop_all(self, reason="stopped"):
+        self._step_cancel.set()
         if self.driver is not None:
             self.driver.stop(reason)
         self.car.stop()
@@ -536,6 +546,10 @@ class CarApp:
             raise ValueError(self.car.error or "servo driver not found")
 
     def drive(self, throttle, steering):
+        if self._stepping:  # a key pressed during a collect step: the keys take over (from the next re-send)
+            if throttle or steering:
+                self._step_cancel.set()
+            return
         if self._driving() or self.pending is not None or not self.car.ok:
             return
         self.car.drive(float(np.clip(throttle, -1, 1)) * self.speed_limit, float(np.clip(steering, -1, 1)))
@@ -548,6 +562,8 @@ class CarApp:
 
     def collect_click(self, u, v):
         with self.lock:
+            if self._stepping:
+                raise ValueError("the car is still moving: click when it has stopped")
             main = main_view(self._frame())
             px, py = int(np.clip(u, 0, 0.999) * MAIN), int(np.clip(v, 0, 0.999) * MAIN)
             self.dataset.save(main, px, py, {"time": round(time.time(), 2), "car": self.name})
@@ -555,6 +571,40 @@ class CarApp:
             cv2.circle(snap, (px, py), 7, (255, 255, 255), -1, cv2.LINE_AA)
             cv2.circle(snap, (px, py), 5, GREEN, -1, cv2.LINE_AA)
             self.snapshot = _jpeg(snap, 90)
+            if self.auto_step and self.car.ok and not self._driving():
+                steer = self._steer_to_click(float(np.clip(u, 0, 0.999)), float(np.clip(v, 0, 0.999)))
+                self._stepping = True
+                self._step_cancel.clear()
+                threading.Thread(target=self._collect_step, args=(steer,), daemon=True, name="collect-step").start()
+
+    def _steer_to_click(self, u, v):
+        """Steering that drives the car through the clicked floor point (pure pursuit), + = right like the lane
+        model. Clicked at or above the horizon: toward that direction, 1 m ahead."""
+        target = self.geo.floor_point(u, v)
+        if target is None or target[0] < FRONT:
+            xr, yr, _ = self.geo._ray(u * 2 - 1, v * 2 - 1)
+            angle = np.arctan2(yr, xr)
+            target = (FRONT + np.cos(angle), np.sin(angle))
+        tx, ty = min(float(target[0]), 3.0), float(target[1])
+        delta = np.arctan2(2 * WHEELBASE * ty, tx * tx + ty * ty)
+        return float(np.clip(-delta / MAX_STEER_ANGLE + self.settings.steering_bias, -1, 1))
+
+    def _collect_step(self, steer):
+        """Collect: like the simulator's "move forward after each click", but driven: toward the clicked point for
+        step_seconds at the W A S D speed, a short brake, then still. Clicks wait until the picture has settled."""
+        try:
+            end = time.time() + self.step_seconds
+            while time.time() < end and not self._step_cancel.is_set() and self.mode == "collect":
+                self.car.drive(self.speed_limit, steer)  # also keeps the car's watchdog happy
+                time.sleep(0.05)
+            if not self._step_cancel.is_set():
+                self.car.drive(-self.speed_limit, steer)  # brake (the ESC brakes on reverse while rolling forward)
+                time.sleep(0.1)
+            self.car.drive(0.0, 0.0)
+            self._step_cancel.wait(0.35)  # the car comes to rest and the camera catches up
+        finally:
+            self.car.drive(0.0, 0.0)
+            self._stepping = False
 
     def undo(self):
         with self.lock:
@@ -990,6 +1040,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/collect/options":
                 if "preview" in body:
                     app.preview = bool(body["preview"])
+                if "auto_step" in body:
+                    app.auto_step = bool(body["auto_step"])
+                if "step_seconds" in body:
+                    app.step_seconds = float(np.clip(body["step_seconds"], 0.1, 1.0))
+                if "auto_step" in body or "step_seconds" in body:
+                    app._save_app_settings()
                 if body.get("dataset") in ("A", "B"):
                     app.dataset_name = body["dataset"]
                     app._load_dataset()

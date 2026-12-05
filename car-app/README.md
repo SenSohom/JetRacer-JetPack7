@@ -29,7 +29,7 @@ http://localhost:8765, then drive with W A S D.
 | | Simulator | Car |
 |---|---|---|
 | Track map, track menu, "random spot", lighting | yes | no: the car can't see where it is on the track |
-| Collect | teleport with W A S D, click | drive slowly with W A S D, click the camera |
+| Collect | click; the car jumps 15 cm along the lane ("Move forward after each click"), or teleport with W A S D | click; the car **drives a short step toward the click** and stops ("Move forward after each click", on by default; **Step** 0.3 s at the W A S D speed; pure pursuit through the clicked floor point), or drive with W A S D for edges and angles |
 | Network | ResNet‑18 to ‑152 | ResNet‑18 only (fastest on the Jetson); all hyperparameters as in the simulator |
 | Lap times | automatic | press **L** as the car crosses the line |
 | Self-drive back-up when stuck | fixed reverse speed and time, steering the nose back toward the lane | stop, centre the wheels (0.5 s), then **straight back**; **Reverse speed** and **Reverse time** sliders in Self‑Drive (defaults 0.11 and 0.6 s; also used by Obstacles → Drive) |

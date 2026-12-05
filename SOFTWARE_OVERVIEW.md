@@ -195,7 +195,7 @@ so the network stays unbiased.
 | | Simulator | Real car |
 |---|---|---|
 | Track map, car placement, lighting menu | yes | no: a real car can't know where it is |
-| Collect | teleport the car, click | drive slowly with W A S D, click |
+| Collect | click; the car jumps 15 cm along the lane | click; the car drives a short step toward the clicked point and stops (or drive with W A S D) |
 | Network | ResNet‑18 to ‑152 | ResNet‑18 (fastest on the Jetson) |
 | Lap times | automatic | press **L** at the line |
 | Obstacles | cones, boxes, barrels; boxes labelled by the simulator | boxes only; students draw the boxes |
