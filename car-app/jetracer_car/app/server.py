@@ -31,6 +31,7 @@ from ..avoidance import (AvoidDataset, AvoidModel, AvoidSettings, AvoidTrainer, 
 from ..dataset import NETWORKS, Dataset, Trainer, TrainSettings, detect_network, load_model, predict
 from ..detection import ARCHS, DET_H, DET_W, DetDataset, Detector, DetTrainer, DetTrainSettings
 from ..driver import AutoDriver, DriveSettings
+from ..recorder import Recorder
 from ..geometry import FRONT, MAX_STEER_ANGLE, WHEELBASE, CameraGeometry
 from ..hardware import CAPTURE_H, CAPTURE_W, MAIN, Camera, Car, DriveCamera, det_view, main_view
 
@@ -115,6 +116,10 @@ class CarApp:
         self.mode = "drive"
         self.dataset_name = "A"
         self.preview = True
+        self.auto_step = True      # Collect: after each click, drive a short step toward the clicked point
+        self.step_seconds = 0.3    # how long that step drives, at the W A S D speed
+        self._stepping = False
+        self._step_cancel = threading.Event()
         self.speed_limit = 0.25
         self.settings = DriveSettings(throttle=0.2, smoothing=0.5)
         self.driver: AutoDriver | None = None
@@ -133,6 +138,11 @@ class CarApp:
         self._drive_run = None
         # Obstacles: camera setup, photos + detector, taught avoidance
         self.geo = CameraGeometry.load(self.workspace / "camera_setup.json", camera.kind)
+        # Delay compensation needs how far the model's x moves per radian the car turns (the camera's view) and,
+        # in the simulator (start_car.py --sim), its slower speed per unit of throttle
+        self.settings.x_per_rad = 1 / self.geo._a
+        if camera.kind == "sim":
+            self.settings.speed_per_throttle = 2.3
         self.det_path = self.workspace / "obstacle_detector.pth"
         self.avoid_path = self.workspace / "obstacle_avoidance.pth"
         self.obs_settings_path = self.workspace / "obstacle_settings.json"
@@ -224,7 +234,8 @@ class CarApp:
         tmp.write_text("".join(json.dumps(r) + "\n" for r in self.runs))
         os.replace(tmp, self.runs_path)
 
-    SELF_DRIVE_KEYS = ("throttle", "steering_gain", "steering_bias", "smoothing", "max_steer", "corner_slowdown")
+    SELF_DRIVE_KEYS = ("throttle", "steering_gain", "steering_bias", "smoothing", "max_steer", "corner_slowdown",
+                       "min_speed", "reverse_speed", "reverse_seconds", "delay_comp")
 
     def _load_app_settings(self):
         try:
@@ -235,9 +246,13 @@ class CarApp:
         for k in self.SELF_DRIVE_KEYS:
             if k in saved.get("self_drive", {}):
                 setattr(self.settings, k, float(saved["self_drive"][k]))
+        collect = saved.get("collect", {})
+        self.auto_step = bool(collect.get("auto_step", self.auto_step))
+        self.step_seconds = float(np.clip(collect.get("step_seconds", self.step_seconds), 0.1, 1.0))
 
     def _save_app_settings(self):
-        data = {"speed_limit": self.speed_limit, "self_drive": {k: getattr(self.settings, k) for k in self.SELF_DRIVE_KEYS}}
+        data = {"speed_limit": self.speed_limit, "self_drive": {k: getattr(self.settings, k) for k in self.SELF_DRIVE_KEYS},
+                "collect": {"auto_step": self.auto_step, "step_seconds": self.step_seconds}}
         try:
             self.app_settings_path.write_text(json.dumps(data, indent=1))
         except OSError:
@@ -461,6 +476,7 @@ class CarApp:
             "name": self.name, "mode": self.mode, "dataset": self.dataset_name,
             "datasets": {n: len(Dataset(self.workspace, n)) for n in ("A", "B")},
             "images": len(self.dataset), "preview": self.preview,
+            "auto_step": self.auto_step, "step_seconds": self.step_seconds, "stepping": self._stepping,
             "hardware": {"camera": self.camera.label, "camera_ok": self.camera.ok, "camera_error": self.camera.error,
                          "fps": round(self.camera.fps, 1), "car_ok": self.car.ok, "car_error": self.car.error,
                          "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"},
@@ -525,6 +541,7 @@ class CarApp:
             self.mode = mode
 
     def stop_all(self, reason="stopped"):
+        self._step_cancel.set()
         if self.driver is not None:
             self.driver.stop(reason)
         self.car.stop()
@@ -534,6 +551,10 @@ class CarApp:
             raise ValueError(self.car.error or "servo driver not found")
 
     def drive(self, throttle, steering):
+        if self._stepping:  # a key pressed during a collect step: the keys take over (from the next re-send)
+            if throttle or steering:
+                self._step_cancel.set()
+            return
         if self._driving() or self.pending is not None or not self.car.ok:
             return
         self.car.drive(float(np.clip(throttle, -1, 1)) * self.speed_limit, float(np.clip(steering, -1, 1)))
@@ -546,6 +567,8 @@ class CarApp:
 
     def collect_click(self, u, v):
         with self.lock:
+            if self._stepping:
+                raise ValueError("the car is still moving: click when it has stopped")
             main = main_view(self._frame())
             px, py = int(np.clip(u, 0, 0.999) * MAIN), int(np.clip(v, 0, 0.999) * MAIN)
             self.dataset.save(main, px, py, {"time": round(time.time(), 2), "car": self.name})
@@ -553,6 +576,40 @@ class CarApp:
             cv2.circle(snap, (px, py), 7, (255, 255, 255), -1, cv2.LINE_AA)
             cv2.circle(snap, (px, py), 5, GREEN, -1, cv2.LINE_AA)
             self.snapshot = _jpeg(snap, 90)
+            self._start_step(u, v)
+
+    def _start_step(self, u, v):
+        """After a click in Collect or Obstacles > Teach: drive a short step, steering as clicked."""
+        if self.auto_step and self.car.ok and not self._driving():
+            steer = self._steer_to_click(float(np.clip(u, 0, 0.999)), float(np.clip(v, 0, 0.999)))
+            self._stepping = True
+            self._step_cancel.clear()
+            threading.Thread(target=self._collect_step, args=(steer, self.mode), daemon=True, name="collect-step").start()
+
+    @staticmethod
+    def _steer_to_click(u, v):
+        """The click's place across the picture is the steering (the scale over the Collect camera): centre 0,
+        left edge -1 (full left), right edge +1 (full right). The model learns x the same way."""
+        return float(np.clip(2 * u - 1, -1, 1))
+
+    def _collect_step(self, steer, mode="collect"):
+        """Collect: like the simulator's "move forward after each click", but driven: steering as clicked, for
+        step_seconds at the W A S D speed, a short brake, then still. Clicks wait until the picture has settled.
+        The wheels stay where they were steered (no return to centre): the next click starts from there, the way
+        self-drive carries its steering from one frame to the next. Stop (Esc) and the W A S D keys still take over."""
+        try:
+            end = time.time() + self.step_seconds
+            while time.time() < end and not self._step_cancel.is_set() and self.mode == mode:
+                self.car.drive(self.speed_limit, steer)  # also keeps the car's watchdog happy
+                time.sleep(0.05)
+            if not self._step_cancel.is_set():
+                self.car.drive(-self.speed_limit, steer)  # brake (the ESC brakes on reverse while rolling forward)
+                time.sleep(0.1)
+                self.car.drive(0.0, steer)  # still, wheels kept at the clicked steering
+            self._step_cancel.wait(0.35)  # the car comes to rest and the camera catches up
+        finally:
+            self.car.drive(0.0, self.car.steering)  # never leave the motor on; the steering stays as it is now
+            self._stepping = False
 
     def undo(self):
         with self.lock:
@@ -661,7 +718,18 @@ class CarApp:
             self.last_seen = time.time()
             self._drive_run = (self._model_meta() or {}).get("run")
             self.driver = AutoDriver(self.car.racecar, DriveCamera(self.camera), model, self.settings)
+            self._record(self.driver, "selfdrive")
             self.driver.start()
+
+    record_dir = None  # jetracer-car --record: save every self-drive run there (staff)
+
+    def _record(self, driver, kind):
+        if self.record_dir is None:
+            return
+        folder = pathlib.Path(self.record_dir) / time.strftime(f"{self.name}-%Y%m%d-%H%M%S-{kind}")
+        driver.recorder = Recorder(folder)
+        (folder / "settings.json").write_text(json.dumps(asdict(driver.settings), indent=1))
+        print(f"recording this run to {folder}", flush=True)
 
     def lap(self):
         if not self._driving():
@@ -787,6 +855,8 @@ class CarApp:
 
     def teach_click(self, u, v):
         with self.lock:
+            if self._stepping:
+                raise ValueError("the car is still moving: click when it has stopped")
             u, v = float(np.clip(u, 0, 0.999)), float(np.clip(v, 0, 0.999))
             target = self.geo.floor_point(u, v)
             if target is None or target[0] < FRONT:
@@ -796,6 +866,7 @@ class CarApp:
                                     self.avoid.lane_width, {"car": self.name})
             self._avoid_count = None
             self._avoid_last = (u, v, time.time())
+            self._start_step(u, v)  # like Collect: the car drives a short step the way you clicked
 
     def teach_undo(self):
         if self.avoid_dataset.undo():
@@ -827,7 +898,8 @@ class CarApp:
 
             self.avoid_trainer = AvoidTrainer(self.avoid_dataset, self.avoid_path, self.model_path, self.det_path,
                                               self.geo, FRONT, self.avoid.threshold,
-                                              on_done=finished, on_progress=progress).start()
+                                              on_done=finished, on_progress=progress,
+                                              lane_width=self.avoid.lane_width).start()
 
     def obstacles_drive_start(self, use_detector=None):
         with self.lock:
@@ -855,6 +927,7 @@ class CarApp:
             cfg = DriveSettings(**asdict(self.settings))
             cfg.throttle = self.obs_throttle
             self.driver = ObstacleDriver(self.car.racecar, DriveCamera(self.camera, dual=True), model, cfg, detector, avoider)
+            self._record(self.driver, "obstacles")
             self.driver.start()
 
     def obstacles_settings(self, body):
@@ -976,6 +1049,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/collect/options":
                 if "preview" in body:
                     app.preview = bool(body["preview"])
+                if "auto_step" in body:
+                    app.auto_step = bool(body["auto_step"])
+                if "step_seconds" in body:
+                    app.step_seconds = float(np.clip(body["step_seconds"], 0.1, 1.0))
+                if "auto_step" in body or "step_seconds" in body:
+                    app._save_app_settings()
                 if body.get("dataset") in ("A", "B"):
                     app.dataset_name = body["dataset"]
                     app._load_dataset()
@@ -1059,7 +1138,7 @@ def _is_own_app(port) -> bool:
         return False
 
 
-def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=None):
+def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=None, record_dir=None, stuck_motion=None):
     import signal
     from ..hardware import car_name
     try:
@@ -1073,6 +1152,9 @@ def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=No
     camera = camera or Camera()
     car = car or Car()
     app = CarApp(workspace, camera, car, name or car_name())
+    app.record_dir = record_dir
+    if stuck_motion is not None:  # a camera whose picture changes differently (the simulator's)
+        app.settings.stuck_motion = stuck_motion
     Handler.app = app
     server.daemon_threads = True
 
@@ -1088,6 +1170,8 @@ def serve(workspace, port=8765, host="127.0.0.1", camera=None, car=None, name=No
     print(f"  camera:  {camera.label}" + (f"   ({camera.error})" if camera.error else ""))
     print(f"  GPU:     {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (CPU only)'}")
     print(f"  files:   {app.workspace}")
+    if record_dir:
+        print(f"  record:  every self-drive run to {record_dir}")
     where = "localhost" if host in ("127.0.0.1", "localhost") else host
     print(f"\nJetRacer app running at http://{where}:{port}\nKeep this terminal open. Ctrl+C stops the app (and the car).",
           flush=True)

@@ -31,6 +31,7 @@
     <section class="stage">
       <div class="camera card" id="camera-card">
         <img id="camera" src="/stream/camera" alt="What the car's camera sees" draggable="false">
+        <div class="steer-scale" id="steer-scale" aria-hidden="true"></div>
         <div class="camera-label"><span class="live-dot"></span><span id="camera-caption">Camera</span></div>
         <div class="ring" id="ring"></div>
         <div class="flash" id="flash"></div>
@@ -106,11 +107,14 @@
           </div>
         </div>
         <div class="list">
+          <label class="row"><div class="label">Move forward after each click<span class="hint">the car drives a short step, steering as the scale on the camera shows (centre 0, edges full lock), then stops for the next picture with the wheels left where they are</span></div><input type="checkbox" class="switch" id="opt-auto"></label>
           <label class="row"><span>Show model prediction <span class="muted small">(<kbd>P</kbd>)</span></span><input type="checkbox" class="switch" id="opt-preview"></label>
           <div class="row"><span>Dataset</span>
             <div class="mini-segmented" id="dataset"><button data-value="A">A</button><button data-value="B">B</button></div>
           </div>
         </div>
+        <div class="field" id="step-field"><div class="field-row"><div class="label">Step<span class="hint">how long it drives after a click (W A S D speed)</span></div><span class="value" id="v-step"></span></div>
+          <input type="range" id="step_seconds" min="0.1" max="1.0" step="0.05"></div>
         <button class="button text danger" data-action="clear">Delete all images in this dataset…</button>
       </div>
 
@@ -210,10 +214,18 @@
         <p class="muted small model-line" id="drive-model"></p>
         <div class="field"><div class="field-row"><span>Speed</span><span class="value" id="v-throttle"></span></div>
           <input type="range" id="throttle" min="0.05" max="0.6" step="0.01"></div>
+        <div class="field"><div class="field-row"><div class="label">Reverse speed<span class="hint">when it backs up after getting stuck</span></div><span class="value" id="v-reverse"></span></div>
+          <input type="range" id="reverse_speed" min="0.1" max="0.6" step="0.01"></div>
+        <div class="field"><div class="field-row"><div class="label">Reverse time<span class="hint">how long it backs up; shorter if it hits the wall behind</span></div><span class="value" id="v-reverse-time"></span></div>
+          <input type="range" id="reverse_seconds" min="0.2" max="1.5" step="0.1"></div>
         <div class="field"><div class="field-row"><span>Slow down in corners</span><span class="value" id="v-corner"></span></div>
           <input type="range" id="corner_slowdown" min="0" max="0.8" step="0.05"></div>
+        <div class="field"><div class="field-row"><div class="label">Slowest speed<span class="hint">corners never go slower, so the car keeps rolling; below it the motor stalls</span></div><span class="value" id="v-min-speed"></span></div>
+          <input type="range" id="min_speed" min="0.05" max="0.4" step="0.01"></div>
         <div class="field"><div class="field-row"><span>Steering strength</span><span class="value" id="v-gain"></span></div>
-          <input type="range" id="steering_gain" min="0.4" max="2.0" step="0.05"></div>
+          <input type="range" id="steering_gain" min="0.2" max="2.0" step="0.05"></div>
+        <div class="field"><div class="field-row"><div class="label">Delay compensation<span class="hint">the car sees and steers about 0.2 s late; this counts the turn it has already asked for, so it doesn't steer twice. Leave it off unless the car weaves on straights; then try 0.10–0.20 s</span></div><span class="value" id="v-delay"></span></div>
+          <input type="range" id="delay_comp" min="0" max="0.4" step="0.01"></div>
         <div class="field"><div class="field-row"><span>Smoothness</span><span class="value" id="v-smoothing"></span></div>
           <input type="range" id="smoothing" min="0" max="0.85" step="0.05"></div>
         <div class="field"><div class="field-row"><span>Steering limit</span><span class="value" id="v-max"></span></div>
@@ -227,7 +239,7 @@
       <!-- 5 · Obstacles -->
       <div class="card panel" data-panel="obstacles">
         <h2>Obstacle avoidance</h2>
-        <p class="muted">Your road-following model from steps 2–4 keeps the car in the lane. Here you add a detector for
+        <p class="muted" id="obs-intro">Your road-following model from steps 2–4 keeps the car in the lane. Here you add a detector for
           the boxes on the track and teach the car how to get around them.</p>
         <div class="substeps" id="obs-steps">
           <button data-sub="setup"><span class="step">1</span>Setup</button>
@@ -249,6 +261,8 @@
           <div class="field"><div class="field-row"><div class="label">Lane width<span class="hint">measure the track (orange lines)</span></div><span class="value" id="obs-v-lane_width_setup"></span></div>
             <input type="range" data-setup="lane_width" min="0.4" max="2.5" step="0.01"></div>
           <p class="muted small">Check it: move the box to 0.5 m and 1.5 m; the lines should touch it there too.</p>
+          <div class="callout hidden" id="obs-det-ready"><span id="obs-det-ready-text"></span>
+            <button class="button text" id="obs-improve">Improve the detector…</button></div>
         </section>
 
         <section class="sub" data-sub="photos">
@@ -298,7 +312,7 @@
         <section class="sub" data-sub="teach">
           <h3>Teach the avoidance</h3>
           <p class="muted small">Drive up to the boxes with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and <b>click
-            the floor where the car should drive</b> to get past them, like in step 2. Teach the whole way: while
+            the floor where the car should drive</b> to get past them, like in Collect. Teach the whole way: while
             approaching, beside them and just after. The car learns from what <b>your detector</b> sees (the boxes) and
             where <b>your lane model</b> points (blue), not from the picture, so it works wherever the boxes are.</p>
           <div class="tiles three">
@@ -308,8 +322,11 @@
           </div>
           <p class="muted small" id="obs-teach-sub">Aim for about 100–200 clicks.</p>
           <div class="list">
+            <label class="row"><div class="label">Move forward after each click<span class="hint">like Collect: the car drives a short step, steering as the scale on the camera shows, then stops for the next click</span></div><input type="checkbox" class="switch" id="obs-opt-auto"></label>
             <label class="row"><div class="label">Show what the car would do<span class="hint">your avoidance model, green (<kbd>P</kbd>)</span></div><input type="checkbox" class="switch" id="obs-show-avoid"></label>
           </div>
+          <div class="field" id="obs-step-field"><div class="field-row"><div class="label">Step<span class="hint">how long it drives after a click (W A S D speed)</span></div><span class="value" id="obs-v-step"></span></div>
+            <input type="range" id="obs-step_seconds" min="0.1" max="1.0" step="0.05"></div>
           <div class="button-grid">
             <button class="button secondary" data-obs="teach-undo"><kbd>U</kbd> Undo last</button>
             <button class="button text danger" id="obs-teach-clear">Delete all clicks…</button>
@@ -349,20 +366,21 @@
             <input type="range" data-obs-setting="trigger" min="0.5" max="2.5" step="0.05"></div>
           <div class="field"><div class="field-row"><span>Speed while avoiding</span><span class="value" id="obs-v-avoid_speed"></span></div>
             <input type="range" data-obs-setting="avoid_speed" min="0.3" max="1.0" step="0.05"></div>
-          <div class="field"><div class="field-row"><div class="label">Detector confidence<span class="hint">boxes below this are ignored</span></div><span class="value" id="obs-v-threshold"></span></div>
-            <input type="range" data-obs-setting="threshold" min="0.1" max="0.95" step="0.05"></div>
+          <div class="field"><div class="field-row"><div class="label">Careful after passing<span class="hint">after a box leaves the view, the lane steers at once, but turns back toward the box only gently for this long</span></div><span class="value" id="obs-v-hold"></span></div>
+            <input type="range" data-obs-setting="hold" min="0" max="2" step="0.05"></div>
+          <div class="field"><div class="field-row"><div class="label">Hand back to the lane model<span class="hint">seconds to blend back into lane following</span></div><span class="value" id="obs-v-blend"></span></div>
+            <input type="range" data-obs-setting="blend" min="0.1" max="1.5" step="0.05"></div>
           <details class="disclosure">
             <summary>More settings</summary>
+            <div class="field"><div class="field-row"><div class="label">Detector confidence<span class="hint">boxes below this are ignored</span></div><span class="value" id="obs-v-threshold"></span></div>
+              <input type="range" data-obs-setting="threshold" min="0.1" max="0.95" step="0.05"></div>
             <div class="field"><div class="field-row"><div class="label">Frames to confirm<span class="hint">seen this many times in a row</span></div><span class="value" id="obs-v-confirm"></span></div>
               <input type="range" data-obs-setting="confirm" min="1" max="6" step="1"></div>
-            <div class="field"><div class="field-row"><div class="label">Straight on after passing<span class="hint">once the boxes are out of view</span></div><span class="value" id="obs-v-hold"></span></div>
-              <input type="range" data-obs-setting="hold" min="0" max="2" step="0.05"></div>
-            <div class="field"><div class="field-row"><div class="label">Hand back to the lane model<span class="hint">seconds</span></div><span class="value" id="obs-v-blend"></span></div>
-              <input type="range" data-obs-setting="blend" min="0.1" max="1.5" step="0.05"></div>
           </details>
           <p class="muted small">How it decides: your detector's boxes show where obstacles stand (box bottom = floor);
             your lane model shows the lane centre. When a box is closer than <i>Start avoiding at</i>, your
-            avoidance model picks where to drive from what you taught it; once past, the lane model steers again.
+            avoidance model picks where to drive from what you taught it; once past, the lane model steers again at
+            once (turning back toward the box only gently for a moment), so a turn right after a box is taken.
             Steering strength, smoothness and trim come from Self‑Drive.</p>
         </section>
       </div>

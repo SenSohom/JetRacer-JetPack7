@@ -99,11 +99,31 @@ $("stop-button").onclick = stopCar;
 const cam = $("camera");
 const ring = $("ring");
 const ringMode = () => !editing() && (mode === "collect" || (mode === "obstacles" && obsSub === "teach"));
+const steerText = (v) => (Math.abs(v) < 0.005 ? "0.00" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(2));
+// Collect: the steering scale over the camera (centre 0, edges -1 / +1 = full lock), lines every 0.2
+for (let i = -5; i <= 5; i++) {
+  const v = i / 5, left = `${(v + 1) * 50}%`;
+  if (i > -5 && i < 5) {
+    const t = document.createElement("div");
+    t.className = `tick${i === 0 ? " zero" : ""}`;
+    t.style.left = left;
+    $("steer-scale").appendChild(t);
+  }
+  const l = document.createElement("span");
+  l.className = `tick-label${i === -5 ? " edge-left" : i === 5 ? " edge-right" : ""}`;
+  l.style.left = left;
+  l.textContent = i === 0 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(1);
+  $("steer-scale").appendChild(l);
+}
+const ringValue = document.createElement("span");
+ringValue.className = "ring-value";
+ring.appendChild(ringValue);
 $("camera-card").addEventListener("mousemove", (e) => {
   if (!ringMode()) { ring.classList.remove("visible"); return; }
   const r = cam.getBoundingClientRect();
   ring.style.left = `${e.clientX - r.left}px`;
   ring.style.top = `${e.clientY - r.top}px`;
+  ringValue.textContent = mode === "collect" || (mode === "obstacles" && obsSub === "teach") ? steerText(Math.max(-1, Math.min(1, 2 * (e.clientX - r.left) / r.width - 1))) : "";
   ring.classList.add("visible");
 });
 $("camera-card").addEventListener("mouseleave", () => ring.classList.remove("visible"));
@@ -115,12 +135,14 @@ cam.addEventListener("click", async (e) => {
     if (state && state.obstacles.drive.running) return;
     if (obsSub === "photos") takePhoto();
     if (obsSub === "teach") {
+      if (state && state.stepping) return;  // the car is still moving toward the last click
       flash(); ring.classList.add("pulse"); setTimeout(() => ring.classList.remove("pulse"), 120);
       await api("/api/obstacles/teach/click", { u, v }); refresh();
     }
     return;
   }
   if (mode !== "collect") return;
+  if (state && state.stepping) return;  // the car is still moving toward the last click
   flash();
   ring.classList.add("pulse"); setTimeout(() => ring.classList.remove("pulse"), 120);
   await api("/api/collect/click", { u, v });
@@ -214,6 +236,12 @@ document.querySelectorAll("[data-action]").forEach((b) => b.addEventListener("cl
 
 function setOption(key, value) { api("/api/collect/options", { [key]: value }).then(refresh); }
 $("opt-preview").addEventListener("change", (e) => setOption("preview", e.target.checked));
+$("opt-auto").addEventListener("change", (e) => setOption("auto_step", e.target.checked));
+$("step_seconds").addEventListener("input", (e) => {
+  $("v-step").textContent = `${Number(e.target.value).toFixed(2)} s`;
+  clearTimeout(sliderTimer);
+  sliderTimer = setTimeout(() => setOption("step_seconds", Number(e.target.value)), 120);
+});
 document.querySelectorAll("#dataset button").forEach((b) => b.addEventListener("click", () => setOption("dataset", b.dataset.value)));
 
 $("speed-limit").addEventListener("input", (e) => { $("speed-limit-value").textContent = Number(e.target.value).toFixed(2); api("/api/speed_limit", { value: Number(e.target.value) }); });
@@ -330,8 +358,13 @@ $("go-button").onclick = goToggle;
 function lap() { api("/api/lap").then(refresh); }
 $("lap-button").onclick = lap;
 $("obs-lap-button").onclick = lap;
-const SLIDERS = { throttle: ["v-throttle", (v) => v.toFixed(2)], corner_slowdown: ["v-corner", (v) => (v ? `${Math.round(v * 100)}%` : "off")],
-                  steering_gain: ["v-gain", (v) => v.toFixed(2)], smoothing: ["v-smoothing", (v) => v.toFixed(2)],
+const SLIDERS = { throttle: ["v-throttle", (v) => v.toFixed(2)], reverse_speed: ["v-reverse", (v) => v.toFixed(2)],
+                  reverse_seconds: ["v-reverse-time", (v) => `${v.toFixed(1)} s`],
+                  corner_slowdown: ["v-corner", (v) => (v ? `${Math.round(v * 100)}%` : "off")],
+                  min_speed: ["v-min-speed", (v) => v.toFixed(2)],
+                  steering_gain: ["v-gain", (v) => v.toFixed(2)],
+                  delay_comp: ["v-delay", (v) => (v ? `${v.toFixed(2)} s` : "off")],
+                  smoothing: ["v-smoothing", (v) => v.toFixed(2)],
                   max_steer: ["v-max", (v) => v.toFixed(2)], steering_bias: ["v-bias", (v) => (v > 0 ? "+" : "") + v.toFixed(2)] };
 let sliderTimer = null;
 Object.entries(SLIDERS).forEach(([key, [label, f]]) => {
@@ -368,10 +401,15 @@ function render(s) {
   // collect
   $("collect-count").textContent = s.images;
   $("collect-ring").querySelector(".bar").style.strokeDashoffset = 119.4 * (1 - Math.min(1, s.images / GOAL));
-  $("collect-sub").textContent = s.images === 0 ? "Drive with W A S D, stop, then click the camera where the car should drive."
+  $("collect-sub").textContent = s.stepping ? "Moving toward your click…"
+    : s.images === 0 ? (s.auto_step ? "Click the camera where the car should drive: it then drives a short step there."
+                                    : "Drive with W A S D, stop, then click the camera where the car should drive.")
     : s.images < GOAL ? `${GOAL - s.images} more to go. Cover the whole track, corners too.`
     : "Great set. Train it in step 3.";
   $("opt-preview").checked = s.preview;
+  $("opt-auto").checked = s.auto_step;
+  $("step-field").classList.toggle("hidden", !s.auto_step);
+  if (document.activeElement !== $("step_seconds")) { $("step_seconds").value = s.step_seconds; $("v-step").textContent = `${s.step_seconds.toFixed(2)} s`; }
   document.querySelectorAll("#dataset button").forEach((b) => b.classList.toggle("active", b.dataset.value === s.dataset));
   if (s.snapshot_id !== lastSnapshot) {
     lastSnapshot = s.snapshot_id;
@@ -487,6 +525,36 @@ const OBS_SUBS = ["setup", "photos", "detector", "teach", "drive"];
 let obsSub = "setup";
 try { obsSub = localStorage.getItem("jetracer-car-obs-sub") || "setup"; } catch (e) {}
 if (!OBS_SUBS.includes(obsSub)) obsSub = "setup";
+// A car with a ready-made box detector: only Setup, Teach, Drive. "Improve the detector…" brings back Photos + Detector.
+let obsAdvanced = false;
+try { obsAdvanced = localStorage.getItem("jetracer-car-obs-advanced") === "1"; } catch (e) {}
+const obsSimple = () => !!(state && state.obstacles && state.obstacles.detector) && !obsAdvanced;
+function renderObsSteps() {
+  const simple = obsSimple();
+  let n = 0;
+  document.querySelectorAll("#obs-steps button").forEach((b) => {
+    const hide = simple && (b.dataset.sub === "photos" || b.dataset.sub === "detector");
+    b.classList.toggle("hidden", hide);
+    if (!hide) b.querySelector(".step").textContent = String(++n);
+  });
+  if (simple && (obsSub === "photos" || obsSub === "detector")) setObsSub("setup");
+  const det = state && state.obstacles && state.obstacles.detector;
+  $("obs-det-ready").classList.toggle("hidden", !det);
+  if (det) {
+    $("obs-det-ready-text").innerHTML = "<b>Box detector ready</b>"
+      + (det.map50 != null ? ` · finds boxes with mAP ${det.map50.toFixed(2)}` : "");
+    $("obs-improve").textContent = simple ? "Improve the detector…" : "Hide the detector steps";
+  }
+  $("obs-intro").textContent = simple
+    ? "Your road-following model keeps the car in the lane. This car already knows the boxes (a ready-made detector): set up the camera, then teach it how to get around them and when to hand back to the lane."
+    : "Your road-following model keeps the car in the lane. Here you add a detector for the boxes on the track and teach the car how to get around them.";
+}
+$("obs-improve").addEventListener("click", () => {
+  obsAdvanced = !obsAdvanced;
+  try { localStorage.setItem("jetracer-car-obs-advanced", obsAdvanced ? "1" : "0"); } catch (e) {}
+  renderObsSteps();
+  setObsSub(obsAdvanced ? "photos" : "setup");
+});
 function setObsSub(sub, tell = true) {
   if (editing()) closeEditor(false);
   obsSub = sub;
@@ -509,6 +577,12 @@ const OBS_ACTIONS = { photo: () => takePhoto(), "photo-undo": () => api("/api/ob
 document.querySelectorAll("[data-obs]").forEach((b) => b.addEventListener("click", () => OBS_ACTIONS[b.dataset.obs]()));
 document.querySelectorAll(".obs-preview").forEach((el) => el.addEventListener("change", (e) => obsOption("show_detections", e.target.checked)));
 $("obs-show-avoid").addEventListener("change", (e) => obsOption("show_avoid", e.target.checked));
+$("obs-opt-auto").addEventListener("change", (e) => setOption("auto_step", e.target.checked));  // shared with Collect
+$("obs-step_seconds").addEventListener("input", (e) => {
+  $("obs-v-step").textContent = `${Number(e.target.value).toFixed(2)} s`;
+  clearTimeout(sliderTimer);
+  sliderTimer = setTimeout(() => setOption("step_seconds", Number(e.target.value)), 120);
+});
 
 $("obs-clear").onclick = () => confirmSheet(`Delete all ${state.obstacles.dataset.images} pictures?`,
   "The detector's pictures and boxes will be removed. Your road-following images and your clicks stay. This can't be undone.",
@@ -673,7 +747,11 @@ function renderObstacles(s) {
   $("obs-n-clicks").textContent = te.examples;
   $("obs-agree").textContent = tm && tm.val_agreement !== null && tm.val_agreement !== undefined ? `${Math.round(100 * tm.val_agreement)}%` : "–";
   $("obs-agree-cm").textContent = tm && tm.val_median_cm !== null && tm.val_median_cm !== undefined ? `${Math.round(tm.val_median_cm)} cm` : "–";
-  $("obs-teach-sub").textContent = !s.model ? "First train a road-following model (steps 2–3)."
+  $("obs-opt-auto").checked = s.auto_step;
+  $("obs-step-field").classList.toggle("hidden", !s.auto_step);
+  if (document.activeElement !== $("obs-step_seconds")) { $("obs-step_seconds").value = s.step_seconds; $("obs-v-step").textContent = `${s.step_seconds.toFixed(2)} s`; }
+  $("obs-teach-sub").textContent = s.stepping ? "Moving toward your click…"
+    : !s.model ? "First train a road-following model (steps 2–3)."
     : !det ? "First train the detector (step 3): the car learns from what it sees."
     : te.examples < 100 ? `Aim for about 100–200 clicks (${100 - te.examples} more for 100).` : "Good set. Train the avoidance below.";
   $("obs-show-avoid").checked = opt.show_avoid;
@@ -698,7 +776,8 @@ function renderObstacles(s) {
     ? `${full ? PHASES[d.phase] || cap(d.mode) : "Lane model only"}${d.phase === "avoid" && d.side ? `: steering ${d.side}` : ""}${d.mode && d.mode.startsWith("recovering") ? " · backing up" : ""}`
     : d.reason && !["stopped", "stopped by you"].includes(d.reason) ? `Stopped: ${d.reason}`
     : !s.model ? "Train a road-following model first (steps 2 and 3)."
-    : full && !(det && tm) ? "Train the detector (3) and teach the avoidance (4) first."
+    : full && !det ? "Train the detector and teach the avoidance first."
+    : full && !tm ? "Teach the avoidance first (the Teach step)."
     : "Press <kbd>Space</kbd> to start or stop.";
   $("obs-drive-models").innerHTML = (s.model ? `Lane: <b>${s.model.label}</b>` : "Lane: none")
     + (full ? ` · Detector: <b>${det ? det.label : "none"}</b> · Avoidance: <b>${tm ? `${tm.examples} clicks` : "none"}</b>` : " · no detector")
@@ -708,6 +787,7 @@ function renderObstacles(s) {
     const key = el.dataset.obsSetting;
     if (document.activeElement !== el) { el.value = vals[key]; $(`obs-v-${key}`).textContent = OBS_FMT[key](Number(vals[key])); }
   });
+  renderObsSteps();
   const done = { setup: true, photos: ds.images >= 100, detector: !!det, teach: !!tm, drive: false };
   document.querySelectorAll("#obs-steps button").forEach((b) => b.classList.toggle("done", done[b.dataset.sub] && b.dataset.sub !== obsSub));
   if (s.mode === "obstacles") {

@@ -8,8 +8,10 @@ Car.drive(), and a watchdog stops the car when those commands stop coming (Wi-Fi
 """
 from __future__ import annotations
 
+import os
 import pathlib
 import socket
+import subprocess
 import threading
 import time
 
@@ -59,12 +61,26 @@ def camera_label(kind: str, device: int = 0) -> str:
 def gst_pipeline(kind: str, device: int = 0) -> str:
     # appsink drop=true max-buffers=1: always the newest frame, never a queue of old ones (low latency)
     sink = "video/x-raw, format=BGR ! appsink drop=true max-buffers=1 sync=false"
+    if kind == "usb" and os.environ.get("JETRACER_USB_FORMAT", "").lower() == "mjpeg":
+        # compressed frames over USB, decoded by the Jetson's hardware decoder (being measured against raw YUYV)
+        return (f"v4l2src device=/dev/video{device} io-mode=2 ! image/jpeg, width={CAPTURE_W}, height={CAPTURE_H}, "
+                f"framerate=30/1 ! nvv4l2decoder mjpeg=1 ! nvvidconv ! video/x-raw, format=BGRx ! videoconvert ! {sink}")
     if kind == "usb":
         return (f"v4l2src device=/dev/video{device} ! video/x-raw, width={CAPTURE_W}, height={CAPTURE_H}, "
                 f"framerate=30/1 ! videoconvert ! {sink}")
     return (f"nvarguscamerasrc sensor-id={device} ! video/x-raw(memory:NVMM), width=1280, height=720, format=NV12, "
             f"framerate=60/1 ! nvvidconv ! video/x-raw, width={CAPTURE_W}, height={CAPTURE_H}, format=BGRx ! "
             f"videoconvert ! {sink}")
+
+
+def lock_frame_rate(device: int = 0) -> None:
+    """Logitech webcams lower their frame rate in dim light (to expose longer): 15 fps in the darker parts of a track,
+    so the car sees every picture 33 ms later and corrects half as often. Keep 30 fps (the picture gets a bit darker)."""
+    try:
+        subprocess.run(["v4l2-ctl", "-d", f"/dev/video{device}", "-c", "exposure_dynamic_framerate=0"],
+                       capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass  # no v4l2-ctl, or a camera without that setting
 
 
 class Camera:
@@ -115,6 +131,8 @@ class Camera:
                 time.sleep(2.0)
                 continue
             self.error = ""
+            if self.kind == "usb":
+                lock_frame_rate(self.device)
             fails = black = n = 0
             while self._running:
                 ok, frame = cap.read()
@@ -181,6 +199,9 @@ class DriveCamera:
 
 
 # ---------------------------------------------------------------------------------------------- car
+SLACK_STEP = 0.05  # steering change that counts as a new direction for the slack compensation
+
+
 class Car:
     """The servo driver. Manual driving must be refreshed (the browser re-sends held keys every 150 ms);
     after `timeout` seconds without a command the watchdog brings the throttle back to neutral."""
@@ -197,6 +218,7 @@ class Car:
         self.timeout = timeout
         self.throttle = 0.0
         self.steering = 0.0
+        self._ref, self._leftward = 0.0, False  # steering slack compensation (_servo_steering)
         self._last = 0.0
         self._lock = threading.Lock()
         self._running = True
@@ -215,13 +237,32 @@ class Car:
                 time.sleep(0.01)
         return False
 
+    def _servo_steering(self, s: float) -> float:
+        """Steering (-1 left .. +1 right) -> servo value. steering_backlash (per car, next to steering_offset in
+        ~/jetracer/jetracer/nvidia_racecar.py; 0 = off): slack in the steering on the way back from the right. While
+        the steering moves leftwards the servo goes that much further left, so the wheels end where they are told
+        (rc6: from full right, 0 left the wheels right; 0.2 extra brought them straight). Moves smaller than
+        SLACK_STEP don't change the direction, so model jitter doesn't make the servo chatter."""
+        rc = self.racecar
+        b = float(getattr(rc, "steering_backlash", 0.0) or 0.0)
+        if b:
+            if s < self._ref - SLACK_STEP:
+                self._leftward, self._ref = True, s
+            elif s > self._ref + SLACK_STEP:
+                self._leftward, self._ref = False, s
+            else:
+                self._ref = min(self._ref, s) if self._leftward else max(self._ref, s)
+            if self._leftward:
+                s = max(-1.0, s - b)  # never past full left: the servo ignores pulses beyond its range
+        return s * rc.steering_gain + rc.steering_offset
+
     def set(self, throttle: float, steering: float):
         if self.racecar is None:
             return
         rc = self.racecar
         with self._lock:
             self.throttle, self.steering = float(throttle), float(steering)
-            self._write(rc.steering_motor, self.steering * rc.steering_gain + rc.steering_offset)
+            self._write(rc.steering_motor, self._servo_steering(self.steering))
             self._write(rc.throttle_motor, self.throttle * rc.throttle_gain)
 
     def drive(self, throttle: float, steering: float):

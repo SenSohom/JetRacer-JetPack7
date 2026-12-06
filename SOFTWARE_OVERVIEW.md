@@ -92,21 +92,29 @@ Steering and throttle are values in −1…1. The servo gets `steering × 0.65` 
 ```mermaid
 flowchart TD
   F[camera frame<br/>newest only, background thread] --> P[ResNet: point x, y]
-  P --> St["steering = smooth( clip(gain·x + trim, ±limit) ), dead zone 0.05"]
+  P --> St["aim = x − turn still coming from steering already sent (Smith predictor)<br/>steering = smooth( clip(gain·aim + trim, ±limit) ), dead zone 0.05"]
   P --> Th["throttle = Speed × (1 − slowdown × abs steering)"]
   St --> W[servo, ESC]
   Th --> W
   F --> Mo[picture change over 0.5 s<br/>56×56 grey]
-  Mo -->|barely changes for a while| R["stuck → back up:<br/>brake → neutral → reverse,<br/>steering the nose back toward the lane"]
+  Mo -->|barely changes for a while| R["stuck → stop, centre the wheels,<br/>then back straight out:<br/>brake → neutral → reverse"]
   R --> F
 ```
 
 - **Steering** follows the model's x: a dead zone, a gain ("steering strength"), a trim, a limit and
   exponential smoothing. All are sliders students tune live.
+- **Delay compensation** (real car, a Smith predictor): the car sees and steers late (about 0.25 s on rc5), so
+  the steering it sent during the last *delay* seconds has not shown up in the picture yet. The driver adds up
+  that steering, turns it into how far the picture will still turn (speed × tan(wheel angle) / wheelbase, times
+  how far x moves per radian for this camera) and takes it off the model's x before steering. It uses only its own
+  commands, so a jumpy model can't make it flick. Default off. On the track rc5 drove best with it off once its
+  steering centre was set (the off-centre wheels had been the bigger error); it stays for cars that weave. (A first version extrapolated x
+  from its recent slope; it amplified the model's jumps into flicks at turn exits and was replaced.)
 - **Speed** can drop in corners ("slow down in corners").
 - **Recovery instead of stopping**, because real cars hit walls:
-  - **Stuck** (the picture barely changes although the throttle is on): back up and steer the nose back
-    toward the lane, then drive on. It gives up after 6 back-ups in a row.
+  - **Stuck** (the picture barely changes although the throttle is on, e.g. after hitting a wall): stop,
+    centre the wheels (0.5 s), then back straight out, at the Reverse speed for the Reverse time (sliders), then the model
+    takes over again. The ESC needs brake → neutral → reverse to go backwards. It gives up after 6 back-ups in a row.
   - **Camera stall** (no new frame for 0.4 s): wait at neutral and drive on when frames return. It stops if the
     camera is gone for 5 s.
   - **I²C glitches** are retried. It stops only after 40 failures in a row.
@@ -191,12 +199,14 @@ so the network stays unbiased.
 | | Simulator | Real car |
 |---|---|---|
 | Track map, car placement, lighting menu | yes | no: a real car can't know where it is |
-| Collect | teleport the car, click | drive slowly with W A S D, click |
+| Collect | click; the car jumps 15 cm along the lane | click; the car drives a short step, steering as clicked (centre 0, edges full lock, a scale over the camera), and stops; or drive with W A S D |
 | Network | ResNet‑18 to ‑152 | ResNet‑18 (fastest on the Jetson) |
 | Lap times | automatic | press **L** at the line |
 | Obstacles | cones, boxes, barrels; boxes labelled by the simulator | boxes only; students draw the boxes |
 | Obstacle step 1 | random obstacle layout | camera tilt setup |
 | Detector | Faster R‑CNN or SSDlite | Faster R‑CNN MobileNetV3‑320 |
+| Delay (the world changes → the steering has acted) | about 0.07 s (servo travel only; the picture is instant, 60 fps) | about 0.25 s: camera ~85 ms, model ~22 ms, servo 0.1–0.15 s (rc5) |
+| Camera view | 140° wide-angle lens | 140° on CSI cars, about 52° on Brio 105 cars: the same steering strength steers about 4× harder |
 
 ## 9. What the real track taught us (December 2026)
 
@@ -207,12 +217,18 @@ so the network stays unbiased.
 | A real motor **stalls below a minimum throttle** (about 0.11–0.12 on rc5). A simulated car that is already moving keeps rolling at any throttle | Slowing down in corners stopped the car in the middle of turns |
 | The track's walls are **soft ducts**, so the picture keeps wobbling when the car pushes into one | The stuck check, tuned on the simulator's camera, reacted late |
 | **Recording** the camera and every decision on the car shows the cause directly | The model asks for too little steering at the tightest corner, so it needs more training images there |
+| The real car **reacts about 4× later** than the simulator: ~0.25 s, measured with [`car-app/tools/latency_test.py`](car-app/tools/latency_test.py) (camera ~85 ms, model 22 ms, steering command → turn first visible 170 ms) | It over-corrects and weaves where the simulator drives straight |
+| The Brio webcam **sees ~52°**, the simulator 140°, so the same steering strength steers ~4× harder | With the measured delay added, the simulator weaves exactly like rc5 at the equivalent strength (0.85 on rc5 ≈ 3.7 in the simulator) |
+| In dim light the Brio **drops to 15 fps** (Logitech's `exposure_dynamic_framerate`) | Up to 30% of a run at half the frame rate, about 33 ms more delay; the simulator with that delay weaves much more |
 
 Changes for these, still being tested on rc5's track:
+- back-ups stop, centre the wheels, then go straight back (earlier: full lock the other way, to swing the nose toward the lane);
 - Reverse speed, reverse time and slowest-speed sliders;
-- "creeping" through hairpins with short throttle pushes below the stall speed;
+- slowing down in corners never goes below a "slowest speed", so the car keeps rolling through the corner;
 - a stuck check based on the median picture change, which backs up 2–6 s after hitting the duct instead of 5–12 s;
-- a staff recording mode, `jetracer-car --record`.
+- a staff recording mode, `jetracer-car --record`;
+- USB cameras locked at 30 fps, and **Delay compensation**, a Smith predictor (default off; rc5 drove best with it off once its steering centre was set). In the simulator with rc5's delay and narrow view it lets rc5 keep strength 0.85–1.0 (needed for tight corners) without weaving; strength 0.5 alone stops the weave but under-steers 0.8 m corners. Smoothing filters and steering-rate limits were tested too and made the weave worse (later reaction);
+- staff latency tests, `car-app/tools/latency_test.py`.
 
 They are in [pull request #4](https://github.com/SenSohom/JetRacer-JetPack7/pull/4).
 

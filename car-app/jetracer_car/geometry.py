@@ -24,6 +24,7 @@ SENSOR_ASPECT = 16 / 9
 LENSES = {  # horizontal field of view of the 16:9 frame and barrel distortion
     "usb": dict(hfov=52.0, distortion=0.02, pitch=12.0),   # Logitech Brio 105 (58 degrees diagonal)
     "csi": dict(hfov=140.0, distortion=0.3, pitch=20.0),   # IMX219 with the JetRacer's wide-angle lens
+    "sim": dict(hfov=140.0, distortion=0.3, pitch=20.0),   # start_car.py --sim: the simulator's camera is that lens
 }
 
 
