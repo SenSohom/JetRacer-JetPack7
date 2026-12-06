@@ -366,7 +366,7 @@
             <input type="range" data-obs-setting="trigger" min="0.5" max="2.5" step="0.05"></div>
           <div class="field"><div class="field-row"><span>Speed while avoiding</span><span class="value" id="obs-v-avoid_speed"></span></div>
             <input type="range" data-obs-setting="avoid_speed" min="0.3" max="1.0" step="0.05"></div>
-          <div class="field"><div class="field-row"><div class="label">Straight on after passing<span class="hint">once the boxes are out of view</span></div><span class="value" id="obs-v-hold"></span></div>
+          <div class="field"><div class="field-row"><div class="label">Careful after passing<span class="hint">after a box leaves the view, the lane steers at once, but turns back toward the box only gently for this long</span></div><span class="value" id="obs-v-hold"></span></div>
             <input type="range" data-obs-setting="hold" min="0" max="2" step="0.05"></div>
           <div class="field"><div class="field-row"><div class="label">Hand back to the lane model<span class="hint">seconds to blend back into lane following</span></div><span class="value" id="obs-v-blend"></span></div>
             <input type="range" data-obs-setting="blend" min="0.1" max="1.5" step="0.05"></div>
@@ -379,7 +379,8 @@
           </details>
           <p class="muted small">How it decides: your detector's boxes show where obstacles stand (box bottom = floor);
             your lane model shows the lane centre. When a box is closer than <i>Start avoiding at</i>, your
-            avoidance model picks where to drive from what you taught it; once past, the lane model steers again.
+            avoidance model picks where to drive from what you taught it; once past, the lane model steers again at
+            once (turning back toward the box only gently for a moment), so a turn right after a box is taken.
             Steering strength, smoothness and trim come from Self‑Drive.</p>
         </section>
       </div>

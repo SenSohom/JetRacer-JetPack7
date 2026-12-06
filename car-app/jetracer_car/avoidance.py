@@ -8,7 +8,9 @@ Every camera frame:
                   edges (lane centre +- lane width / 2)
   4. where to go: a small network, trained on the students' clicks ("drive here to get past"), turns that
                   profile into a point on the floor; pure pursuit steers there
-  5. hand back:   when no obstacle is near any more: straight on a little, then the road-following model again
+  5. hand back:   when no obstacle is near any more, the road-following model steers again at once; for a short
+                  while ("Careful after passing") it may turn back toward the side the box was on only gently,
+                  so the car doesn't clip a box that has left the camera's view but is still beside it
 The avoidance network never sees the camera image, only what the detector found, so it works wherever the
 obstacles are. Distances are in the car's frame: x forward of the rear axle, y to the left, in metres.
 
@@ -44,7 +46,8 @@ class AvoidSettings:
     trigger: float = 1.2        # the avoidance model takes over when an obstacle is this close to the bumper (m)
     confirm: int = 2            # ... seen in this many frames in a row
     avoid_speed: float = 0.8    # throttle x this while avoiding
-    hold: float = 0.4           # seconds straight on after the last obstacle has left the camera's view
+    hold: float = 0.4           # seconds after the last obstacle has left the camera's view: the lane model steers,
+                                # but toward the box's side at most PASS_TOWARD_BOX
     blend: float = 0.5          # seconds to hand the steering back to the road-following model
     lane_width: float = 0.8     # measured on the track (m)
 
@@ -328,6 +331,9 @@ class AvoidTrainer:
 
 
 # ---------------------------------------------------------------------------------------------- driving
+PASS_TOWARD_BOX = 0.3  # while "careful after passing": the most the car may steer back toward the passed box
+
+
 class LearnedAvoider:
     """Frame by frame: follow the lane, or let the avoidance network steer while an obstacle is close."""
 
@@ -339,6 +345,7 @@ class LearnedAvoider:
 
     def reset(self):
         self.phase, self.target, self.lane_floor = "cruise", None, None
+        self.box_side = None  # while passing: which side of the car the box is on
         self.confirm_n, self.pass_dist, self.t_last = 0, 0.0, None
         self.t_phase = time.time()
 
@@ -372,8 +379,10 @@ class LearnedAvoider:
         elif self.phase == "avoid":
             self._set("pass", now)
             self.pass_dist = 0.0
+            # the car went around the box on the target's side, so the box is on the other side
+            self.box_side = "right" if self.target is not None and self.target[1] > 0 else "left"
         if self.phase == "pass":
-            steer, throttle = 0.0, s.avoid_speed
+            throttle = s.avoid_speed  # steer stays None: the lane model steers, limited toward box_side (driver)
             self.pass_dist += dt  # seconds: the real car has no speedometer
             if self.pass_dist >= s.hold:
                 self._set("return", now)
@@ -386,7 +395,8 @@ class LearnedAvoider:
         if self.phase == "avoid" and self.target is not None:
             side = "left" if self.target[1] > 0 else "right"
         return dict(steer=steer, throttle=throttle, blend=blend, phase=self.phase, side=side, obstacles=obs,
-                    lane_floor=self.lane_floor, target=self.target if self.phase == "avoid" else None)
+                    lane_floor=self.lane_floor, target=self.target if self.phase == "avoid" else None,
+                    box_side=self.box_side if self.phase == "pass" else None)
 
 
 class ObstacleDriver(AutoDriver):
@@ -423,6 +433,16 @@ class ObstacleDriver(AutoDriver):
             self.state["avoids"] += 1
         if plan["steer"] is not None:
             out = 0.4 * steer + 0.6 * plan["steer"]
+            self._from_steer = out
+        elif plan["phase"] == "pass":
+            # just past a box: follow the lane at once (a turn right after the box is taken), but turn back toward
+            # the box's side only gently, in case it is still beside the car
+            if plan.get("box_side") == "right":
+                out = min(lane, PASS_TOWARD_BOX)
+            elif plan.get("box_side") == "left":
+                out = max(lane, -PASS_TOWARD_BOX)
+            else:
+                out = lane
             self._from_steer = out
         elif plan["phase"] == "return":
             out = plan["blend"] * lane + (1 - plan["blend"]) * self._from_steer
