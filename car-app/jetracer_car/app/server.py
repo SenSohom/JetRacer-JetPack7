@@ -898,7 +898,8 @@ class CarApp:
 
             self.avoid_trainer = AvoidTrainer(self.avoid_dataset, self.avoid_path, self.model_path, self.det_path,
                                               self.geo, FRONT, self.avoid.threshold,
-                                              on_done=finished, on_progress=progress).start()
+                                              on_done=finished, on_progress=progress,
+                                              lane_width=self.avoid.lane_width).start()
 
     def obstacles_drive_start(self, use_detector=None):
         with self.lock:

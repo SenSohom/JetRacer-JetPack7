@@ -46,10 +46,10 @@ class AvoidSettings:
     trigger: float = 1.2        # the avoidance model takes over when an obstacle is this close to the bumper (m)
     confirm: int = 2            # ... seen in this many frames in a row
     avoid_speed: float = 0.8    # throttle x this while avoiding
-    hold: float = 0.4           # seconds after the last obstacle has left the camera's view: the lane model steers,
+    hold: float = 0.3           # seconds after the last obstacle has left the camera's view: the lane model steers,
                                 # but toward the box's side at most PASS_TOWARD_BOX
-    blend: float = 0.5          # seconds to hand the steering back to the road-following model
-    lane_width: float = 0.8     # measured on the track (m)
+    blend: float = 0.2          # seconds to hand the steering back to the road-following model
+    lane_width: float = 1.2     # measured on the track (m): the ECE track between the ducts
 
     RANGES = {"threshold": (0.1, 0.95), "trigger": (0.5, 2.5), "confirm": (1, 6), "avoid_speed": (0.3, 1.0),
               "hold": (0.0, 2.0), "blend": (0.1, 1.5), "lane_width": (0.4, 4.0)}
@@ -214,8 +214,9 @@ class AvoidTrainer:
     network. Uses the current detector and lane model, so retrain after changing either."""
 
     def __init__(self, dataset: AvoidDataset, model_path, lane_model_path, detector_path, geo, front: float,
-                 threshold: float, on_done=None, on_progress=None, epochs: int = 150):
+                 threshold: float, on_done=None, on_progress=None, epochs: int = 150, lane_width: float | None = None):
         self.dataset, self.model_path = dataset, pathlib.Path(model_path)
+        self.lane_width = lane_width  # the track's width now (Setup); None: the width saved with each click
         self.lane_model_path, self.detector_path = lane_model_path, detector_path
         self.geo, self.front, self.threshold = geo, front, threshold
         self.on_done, self.on_progress, self.epochs = on_done, on_progress, epochs
@@ -241,7 +242,8 @@ class AvoidTrainer:
             lane_floor = self.geo.floor_point(x / 2 + 0.5, y / 2 + 0.5, e["pitch"])
             obs = [o for o in (locate(d, img.shape[1], img.shape[0], self.geo, self.front, e["pitch"])
                                for d in det(img, self.threshold)) if o is not None]
-            raw.append((lane_floor, obs, e["lane_width"], tuple(e["target"])))
+            # the lane width belongs to the track, not to the click: a corrected width in Setup applies to old clicks
+            raw.append((lane_floor, obs, self.lane_width or e["lane_width"], tuple(e["target"])))
             if self.on_progress:
                 self.on_progress(0.5 * (n + 1) / len(entries))
         return raw
