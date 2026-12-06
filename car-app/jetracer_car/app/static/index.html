@@ -239,7 +239,7 @@
       <!-- 5 · Obstacles -->
       <div class="card panel" data-panel="obstacles">
         <h2>Obstacle avoidance</h2>
-        <p class="muted">Your road-following model from steps 2–4 keeps the car in the lane. Here you add a detector for
+        <p class="muted" id="obs-intro">Your road-following model from steps 2–4 keeps the car in the lane. Here you add a detector for
           the boxes on the track and teach the car how to get around them.</p>
         <div class="substeps" id="obs-steps">
           <button data-sub="setup"><span class="step">1</span>Setup</button>
@@ -261,6 +261,8 @@
           <div class="field"><div class="field-row"><div class="label">Lane width<span class="hint">measure the track (orange lines)</span></div><span class="value" id="obs-v-lane_width_setup"></span></div>
             <input type="range" data-setup="lane_width" min="0.4" max="2.5" step="0.01"></div>
           <p class="muted small">Check it: move the box to 0.5 m and 1.5 m; the lines should touch it there too.</p>
+          <div class="callout hidden" id="obs-det-ready"><span id="obs-det-ready-text"></span>
+            <button class="button text" id="obs-improve">Improve the detector…</button></div>
         </section>
 
         <section class="sub" data-sub="photos">
@@ -310,7 +312,7 @@
         <section class="sub" data-sub="teach">
           <h3>Teach the avoidance</h3>
           <p class="muted small">Drive up to the boxes with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and <b>click
-            the floor where the car should drive</b> to get past them, like in step 2. Teach the whole way: while
+            the floor where the car should drive</b> to get past them, like in Collect. Teach the whole way: while
             approaching, beside them and just after. The car learns from what <b>your detector</b> sees (the boxes) and
             where <b>your lane model</b> points (blue), not from the picture, so it works wherever the boxes are.</p>
           <div class="tiles three">
@@ -361,16 +363,16 @@
             <input type="range" data-obs-setting="trigger" min="0.5" max="2.5" step="0.05"></div>
           <div class="field"><div class="field-row"><span>Speed while avoiding</span><span class="value" id="obs-v-avoid_speed"></span></div>
             <input type="range" data-obs-setting="avoid_speed" min="0.3" max="1.0" step="0.05"></div>
-          <div class="field"><div class="field-row"><div class="label">Detector confidence<span class="hint">boxes below this are ignored</span></div><span class="value" id="obs-v-threshold"></span></div>
-            <input type="range" data-obs-setting="threshold" min="0.1" max="0.95" step="0.05"></div>
+          <div class="field"><div class="field-row"><div class="label">Straight on after passing<span class="hint">once the boxes are out of view</span></div><span class="value" id="obs-v-hold"></span></div>
+            <input type="range" data-obs-setting="hold" min="0" max="2" step="0.05"></div>
+          <div class="field"><div class="field-row"><div class="label">Hand back to the lane model<span class="hint">seconds to blend back into lane following</span></div><span class="value" id="obs-v-blend"></span></div>
+            <input type="range" data-obs-setting="blend" min="0.1" max="1.5" step="0.05"></div>
           <details class="disclosure">
             <summary>More settings</summary>
+            <div class="field"><div class="field-row"><div class="label">Detector confidence<span class="hint">boxes below this are ignored</span></div><span class="value" id="obs-v-threshold"></span></div>
+              <input type="range" data-obs-setting="threshold" min="0.1" max="0.95" step="0.05"></div>
             <div class="field"><div class="field-row"><div class="label">Frames to confirm<span class="hint">seen this many times in a row</span></div><span class="value" id="obs-v-confirm"></span></div>
               <input type="range" data-obs-setting="confirm" min="1" max="6" step="1"></div>
-            <div class="field"><div class="field-row"><div class="label">Straight on after passing<span class="hint">once the boxes are out of view</span></div><span class="value" id="obs-v-hold"></span></div>
-              <input type="range" data-obs-setting="hold" min="0" max="2" step="0.05"></div>
-            <div class="field"><div class="field-row"><div class="label">Hand back to the lane model<span class="hint">seconds</span></div><span class="value" id="obs-v-blend"></span></div>
-              <input type="range" data-obs-setting="blend" min="0.1" max="1.5" step="0.05"></div>
           </details>
           <p class="muted small">How it decides: your detector's boxes show where obstacles stand (box bottom = floor);
             your lane model shows the lane centre. When a box is closer than <i>Start avoiding at</i>, your

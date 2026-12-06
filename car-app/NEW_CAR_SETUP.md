@@ -81,6 +81,18 @@ with a different motor or ESC drives a different speed at the same throttle; `to
 how fast it turns per unit of steering (rc5: ~2.7 per second at Speed 0.14). The compensation still works if it is
 30–40% off.
 
+## 5b. Obstacles: ready-made box detector (CSI cars)
+
+The track's obstacles are plain cardboard boxes, so the CSI cars get a ready-made detector instead of students
+labelling photos. Unpack `box_detector_pack.tgz` (staff PC: `~/Documents/RoboRacer/box-detector/`, with a README on
+how it was made) into the car's `~/jetracer/notebooks/` and restart the app. It holds `obstacle_detector.pth`
+(mAP 0.79 on held-back pictures; near boxes 4/4) and the 341 labelled pictures it learned from.
+
+With a detector on the car, the Obstacles tab shows only **Setup → Teach → Drive** (camera tilt, the path around the
+boxes, the handover back to the lane). "Improve the detector…" in Setup brings back Photos and Detector for staff.
+Webcam cars see a different picture: make theirs the same way (a few minutes of driving past boxes, then the
+OWLv2 + CLIP labelling scripts in that folder).
+
 ## 6. Delay (optional, to compare cars)
 
 ```bash

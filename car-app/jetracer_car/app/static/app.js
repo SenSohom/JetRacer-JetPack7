@@ -524,6 +524,36 @@ const OBS_SUBS = ["setup", "photos", "detector", "teach", "drive"];
 let obsSub = "setup";
 try { obsSub = localStorage.getItem("jetracer-car-obs-sub") || "setup"; } catch (e) {}
 if (!OBS_SUBS.includes(obsSub)) obsSub = "setup";
+// A car with a ready-made box detector: only Setup, Teach, Drive. "Improve the detector…" brings back Photos + Detector.
+let obsAdvanced = false;
+try { obsAdvanced = localStorage.getItem("jetracer-car-obs-advanced") === "1"; } catch (e) {}
+const obsSimple = () => !!(state && state.obstacles && state.obstacles.detector) && !obsAdvanced;
+function renderObsSteps() {
+  const simple = obsSimple();
+  let n = 0;
+  document.querySelectorAll("#obs-steps button").forEach((b) => {
+    const hide = simple && (b.dataset.sub === "photos" || b.dataset.sub === "detector");
+    b.classList.toggle("hidden", hide);
+    if (!hide) b.querySelector(".step").textContent = String(++n);
+  });
+  if (simple && (obsSub === "photos" || obsSub === "detector")) setObsSub("setup");
+  const det = state && state.obstacles && state.obstacles.detector;
+  $("obs-det-ready").classList.toggle("hidden", !det);
+  if (det) {
+    $("obs-det-ready-text").innerHTML = "<b>Box detector ready</b>"
+      + (det.map50 != null ? ` · finds boxes with mAP ${det.map50.toFixed(2)}` : "");
+    $("obs-improve").textContent = simple ? "Improve the detector…" : "Hide the detector steps";
+  }
+  $("obs-intro").textContent = simple
+    ? "Your road-following model keeps the car in the lane. This car already knows the boxes (a ready-made detector): set up the camera, then teach it how to get around them and when to hand back to the lane."
+    : "Your road-following model keeps the car in the lane. Here you add a detector for the boxes on the track and teach the car how to get around them.";
+}
+$("obs-improve").addEventListener("click", () => {
+  obsAdvanced = !obsAdvanced;
+  try { localStorage.setItem("jetracer-car-obs-advanced", obsAdvanced ? "1" : "0"); } catch (e) {}
+  renderObsSteps();
+  setObsSub(obsAdvanced ? "photos" : "setup");
+});
 function setObsSub(sub, tell = true) {
   if (editing()) closeEditor(false);
   obsSub = sub;
@@ -735,7 +765,8 @@ function renderObstacles(s) {
     ? `${full ? PHASES[d.phase] || cap(d.mode) : "Lane model only"}${d.phase === "avoid" && d.side ? `: steering ${d.side}` : ""}${d.mode && d.mode.startsWith("recovering") ? " · backing up" : ""}`
     : d.reason && !["stopped", "stopped by you"].includes(d.reason) ? `Stopped: ${d.reason}`
     : !s.model ? "Train a road-following model first (steps 2 and 3)."
-    : full && !(det && tm) ? "Train the detector (3) and teach the avoidance (4) first."
+    : full && !det ? "Train the detector and teach the avoidance first."
+    : full && !tm ? "Teach the avoidance first (the Teach step)."
     : "Press <kbd>Space</kbd> to start or stop.";
   $("obs-drive-models").innerHTML = (s.model ? `Lane: <b>${s.model.label}</b>` : "Lane: none")
     + (full ? ` · Detector: <b>${det ? det.label : "none"}</b> · Avoidance: <b>${tm ? `${tm.examples} clicks` : "none"}</b>` : " · no detector")
@@ -745,6 +776,7 @@ function renderObstacles(s) {
     const key = el.dataset.obsSetting;
     if (document.activeElement !== el) { el.value = vals[key]; $(`obs-v-${key}`).textContent = OBS_FMT[key](Number(vals[key])); }
   });
+  renderObsSteps();
   const done = { setup: true, photos: ds.images >= 100, detector: !!det, teach: !!tm, drive: false };
   document.querySelectorAll("#obs-steps button").forEach((b) => b.classList.toggle("done", done[b.dataset.sub] && b.dataset.sub !== obsSub));
   if (s.mode === "obstacles") {
