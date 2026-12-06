@@ -46,7 +46,7 @@ class AvoidSettings:
     trigger: float = 1.2        # the avoidance model takes over when an obstacle is this close to the bumper (m)
     confirm: int = 2            # ... seen in this many frames in a row
     avoid_speed: float = 0.8    # throttle x this while avoiding
-    hold: float = 0.3           # seconds after the last obstacle has left the camera's view: the lane model steers,
+    hold: float = 0.1           # seconds after the last obstacle has left the camera's view: the lane model steers,
                                 # but toward the box's side at most PASS_TOWARD_BOX
     blend: float = 0.2          # seconds to hand the steering back to the road-following model
     lane_width: float = 1.2     # measured on the track (m): the ECE track between the ducts
