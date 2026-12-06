@@ -99,7 +99,7 @@ body[data-mode="collect"] .camera, body[data-mode="obstacles"][data-obs-sub="tea
 body[data-mode="obstacles"][data-obs-sub="photos"] .camera { cursor: copy; }
 /* Collect: the steering each click means (centre 0, edges full lock) */
 .steer-scale { position: absolute; inset: 0; pointer-events: none; display: none; }
-body[data-mode="collect"] .steer-scale { display: block; }
+body[data-mode="collect"] .steer-scale, body[data-mode="obstacles"][data-obs-sub="teach"] .steer-scale { display: block; }
 body.editing .steer-scale { display: none; }
 .steer-scale .tick { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed rgba(255, 255, 255, 0.5);
   box-shadow: 1px 0 0 rgba(0, 0, 0, 0.18); }

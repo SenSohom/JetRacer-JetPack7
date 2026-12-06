@@ -123,7 +123,7 @@ $("camera-card").addEventListener("mousemove", (e) => {
   const r = cam.getBoundingClientRect();
   ring.style.left = `${e.clientX - r.left}px`;
   ring.style.top = `${e.clientY - r.top}px`;
-  ringValue.textContent = mode === "collect" ? steerText(Math.max(-1, Math.min(1, 2 * (e.clientX - r.left) / r.width - 1))) : "";
+  ringValue.textContent = mode === "collect" || (mode === "obstacles" && obsSub === "teach") ? steerText(Math.max(-1, Math.min(1, 2 * (e.clientX - r.left) / r.width - 1))) : "";
   ring.classList.add("visible");
 });
 $("camera-card").addEventListener("mouseleave", () => ring.classList.remove("visible"));
@@ -135,6 +135,7 @@ cam.addEventListener("click", async (e) => {
     if (state && state.obstacles.drive.running) return;
     if (obsSub === "photos") takePhoto();
     if (obsSub === "teach") {
+      if (state && state.stepping) return;  // the car is still moving toward the last click
       flash(); ring.classList.add("pulse"); setTimeout(() => ring.classList.remove("pulse"), 120);
       await api("/api/obstacles/teach/click", { u, v }); refresh();
     }
@@ -576,6 +577,12 @@ const OBS_ACTIONS = { photo: () => takePhoto(), "photo-undo": () => api("/api/ob
 document.querySelectorAll("[data-obs]").forEach((b) => b.addEventListener("click", () => OBS_ACTIONS[b.dataset.obs]()));
 document.querySelectorAll(".obs-preview").forEach((el) => el.addEventListener("change", (e) => obsOption("show_detections", e.target.checked)));
 $("obs-show-avoid").addEventListener("change", (e) => obsOption("show_avoid", e.target.checked));
+$("obs-opt-auto").addEventListener("change", (e) => setOption("auto_step", e.target.checked));  // shared with Collect
+$("obs-step_seconds").addEventListener("input", (e) => {
+  $("obs-v-step").textContent = `${Number(e.target.value).toFixed(2)} s`;
+  clearTimeout(sliderTimer);
+  sliderTimer = setTimeout(() => setOption("step_seconds", Number(e.target.value)), 120);
+});
 
 $("obs-clear").onclick = () => confirmSheet(`Delete all ${state.obstacles.dataset.images} pictures?`,
   "The detector's pictures and boxes will be removed. Your road-following images and your clicks stay. This can't be undone.",
@@ -740,7 +747,11 @@ function renderObstacles(s) {
   $("obs-n-clicks").textContent = te.examples;
   $("obs-agree").textContent = tm && tm.val_agreement !== null && tm.val_agreement !== undefined ? `${Math.round(100 * tm.val_agreement)}%` : "–";
   $("obs-agree-cm").textContent = tm && tm.val_median_cm !== null && tm.val_median_cm !== undefined ? `${Math.round(tm.val_median_cm)} cm` : "–";
-  $("obs-teach-sub").textContent = !s.model ? "First train a road-following model (steps 2–3)."
+  $("obs-opt-auto").checked = s.auto_step;
+  $("obs-step-field").classList.toggle("hidden", !s.auto_step);
+  if (document.activeElement !== $("obs-step_seconds")) { $("obs-step_seconds").value = s.step_seconds; $("obs-v-step").textContent = `${s.step_seconds.toFixed(2)} s`; }
+  $("obs-teach-sub").textContent = s.stepping ? "Moving toward your click…"
+    : !s.model ? "First train a road-following model (steps 2–3)."
     : !det ? "First train the detector (step 3): the car learns from what it sees."
     : te.examples < 100 ? `Aim for about 100–200 clicks (${100 - te.examples} more for 100).` : "Good set. Train the avoidance below.";
   $("obs-show-avoid").checked = opt.show_avoid;

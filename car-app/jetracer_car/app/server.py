@@ -576,11 +576,15 @@ class CarApp:
             cv2.circle(snap, (px, py), 7, (255, 255, 255), -1, cv2.LINE_AA)
             cv2.circle(snap, (px, py), 5, GREEN, -1, cv2.LINE_AA)
             self.snapshot = _jpeg(snap, 90)
-            if self.auto_step and self.car.ok and not self._driving():
-                steer = self._steer_to_click(float(np.clip(u, 0, 0.999)), float(np.clip(v, 0, 0.999)))
-                self._stepping = True
-                self._step_cancel.clear()
-                threading.Thread(target=self._collect_step, args=(steer,), daemon=True, name="collect-step").start()
+            self._start_step(u, v)
+
+    def _start_step(self, u, v):
+        """After a click in Collect or Obstacles > Teach: drive a short step, steering as clicked."""
+        if self.auto_step and self.car.ok and not self._driving():
+            steer = self._steer_to_click(float(np.clip(u, 0, 0.999)), float(np.clip(v, 0, 0.999)))
+            self._stepping = True
+            self._step_cancel.clear()
+            threading.Thread(target=self._collect_step, args=(steer, self.mode), daemon=True, name="collect-step").start()
 
     @staticmethod
     def _steer_to_click(u, v):
@@ -588,14 +592,14 @@ class CarApp:
         left edge -1 (full left), right edge +1 (full right). The model learns x the same way."""
         return float(np.clip(2 * u - 1, -1, 1))
 
-    def _collect_step(self, steer):
+    def _collect_step(self, steer, mode="collect"):
         """Collect: like the simulator's "move forward after each click", but driven: steering as clicked, for
         step_seconds at the W A S D speed, a short brake, then still. Clicks wait until the picture has settled.
         The wheels stay where they were steered (no return to centre): the next click starts from there, the way
         self-drive carries its steering from one frame to the next. Stop (Esc) and the W A S D keys still take over."""
         try:
             end = time.time() + self.step_seconds
-            while time.time() < end and not self._step_cancel.is_set() and self.mode == "collect":
+            while time.time() < end and not self._step_cancel.is_set() and self.mode == mode:
                 self.car.drive(self.speed_limit, steer)  # also keeps the car's watchdog happy
                 time.sleep(0.05)
             if not self._step_cancel.is_set():
@@ -851,6 +855,8 @@ class CarApp:
 
     def teach_click(self, u, v):
         with self.lock:
+            if self._stepping:
+                raise ValueError("the car is still moving: click when it has stopped")
             u, v = float(np.clip(u, 0, 0.999)), float(np.clip(v, 0, 0.999))
             target = self.geo.floor_point(u, v)
             if target is None or target[0] < FRONT:
@@ -860,6 +866,7 @@ class CarApp:
                                     self.avoid.lane_width, {"car": self.name})
             self._avoid_count = None
             self._avoid_last = (u, v, time.time())
+            self._start_step(u, v)  # like Collect: the car drives a short step the way you clicked
 
     def teach_undo(self):
         if self.avoid_dataset.undo():
