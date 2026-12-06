@@ -199,6 +199,9 @@ class DriveCamera:
 
 
 # ---------------------------------------------------------------------------------------------- car
+SLACK_STEP = 0.05  # steering change that counts as a new direction for the slack compensation
+
+
 class Car:
     """The servo driver. Manual driving must be refreshed (the browser re-sends held keys every 150 ms);
     after `timeout` seconds without a command the watchdog brings the throttle back to neutral."""
@@ -215,6 +218,7 @@ class Car:
         self.timeout = timeout
         self.throttle = 0.0
         self.steering = 0.0
+        self._ref, self._leftward = 0.0, False  # steering slack compensation (_servo_steering)
         self._last = 0.0
         self._lock = threading.Lock()
         self._running = True
@@ -233,13 +237,32 @@ class Car:
                 time.sleep(0.01)
         return False
 
+    def _servo_steering(self, s: float) -> float:
+        """Steering (-1 left .. +1 right) -> servo value. steering_backlash (per car, next to steering_offset in
+        ~/jetracer/jetracer/nvidia_racecar.py; 0 = off): slack in the steering on the way back from the right. While
+        the steering moves leftwards the servo goes that much further left, so the wheels end where they are told
+        (rc6: from full right, 0 left the wheels right; 0.2 extra brought them straight). Moves smaller than
+        SLACK_STEP don't change the direction, so model jitter doesn't make the servo chatter."""
+        rc = self.racecar
+        b = float(getattr(rc, "steering_backlash", 0.0) or 0.0)
+        if b:
+            if s < self._ref - SLACK_STEP:
+                self._leftward, self._ref = True, s
+            elif s > self._ref + SLACK_STEP:
+                self._leftward, self._ref = False, s
+            else:
+                self._ref = min(self._ref, s) if self._leftward else max(self._ref, s)
+            if self._leftward:
+                s = max(-1.0, s - b)  # never past full left: the servo ignores pulses beyond its range
+        return s * rc.steering_gain + rc.steering_offset
+
     def set(self, throttle: float, steering: float):
         if self.racecar is None:
             return
         rc = self.racecar
         with self._lock:
             self.throttle, self.steering = float(throttle), float(steering)
-            self._write(rc.steering_motor, self.steering * rc.steering_gain + rc.steering_offset)
+            self._write(rc.steering_motor, self._servo_steering(self.steering))
             self._write(rc.throttle_motor, self.throttle * rc.throttle_gain)
 
     def drive(self, throttle: float, steering: float):

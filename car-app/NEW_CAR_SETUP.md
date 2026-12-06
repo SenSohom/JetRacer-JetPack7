@@ -33,6 +33,29 @@ Self-drive backs up after hitting a wall, so the ESC must reverse. Test: forward
 The Tamiya TBLE‑02S can have reverse switched off in its own menu (rc5 had): hold *set* while switching the ESC on and
 release on the red flash after orange (each time flips it). Two short green flashes at power-on = reverse off.
 
+## 3b. Steering slack (wheels don't come back to centre)
+
+rc6 turned left weakly: after any right turn its wheels stopped short of centre, still pointing right, and the next
+left command first had to take up that slack. Test it on the stand (only the steering moves; stop the app first):
+
+```bash
+cd ~/JetRacer-JetPack7/car-app
+~/jr/bin/python tools/steer_slack_test.py measure
+```
+
+Watch the wheels in each "look now" step (A–F) and note straight / still right / left. If A (full right → 0) stays
+right, the smallest extra left that brings them straight (B 0.1, C 0.2, D 0.3) is the slack. Put it next to
+`steering_offset` in `~/jetracer/jetracer/nvidia_racecar.py`:
+
+    steering_backlash = traitlets.Float(default_value=0.2)   # rc6
+
+and restart the app. While the steering moves leftwards the app sends that much more left (never past full lock), so
+the wheels end where they are told; `steer_slack_test.py check` shows it (A, F, E straight; G slightly left).
+
+- **Never send more than full lock** (servo ±0.65, about 1000–2000 µs): rc6's servo ignores pulses beyond that and
+  the wheels jump back to centre. "Give the left more range" is not possible this way.
+- Do this **before** the steering centre (4): the centre runs start straight, and the slack changes what "0" ends at.
+
 ## 4. Steering centre (the wheels' true straight)
 
 This is the step that mattered most on rc5: with its wheels 0.08 off centre, the model's small corrections were
